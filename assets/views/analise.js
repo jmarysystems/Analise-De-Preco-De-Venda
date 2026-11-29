@@ -1,6 +1,6 @@
 // Análise de Alteração de Preço de Venda.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261129f';
-import * as ui from '../ui.js?v=20261129f';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261129g';
+import * as ui from '../ui.js?v=20261129g';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -95,6 +95,7 @@ export async function render(raiz, ctx) {
         <label class="campo"><span>Ordenar por</span>
           <select id="ordenar">
             <option value="data" selected>Data (mais recente)</option>
+            <option value="variacao">Variação (%) maior</option>
             <option value="sku">SKU</option>
           </select></label>
       </div>
@@ -187,6 +188,14 @@ export async function render(raiz, ctx) {
     if (ordenar === 'sku') {
       return lista.sort((a, b) => String(a.sku).localeCompare(String(b.sku)));
     }
+    if (ordenar === 'variacao') {
+      const variacaoDe = (l) => {
+        const anterior = Number(l.custo_anterior) || 0;
+        const atual = Number(l.custo_atual) || 0;
+        return anterior ? ((atual - anterior) / anterior) * 100 : -Infinity;
+      };
+      return lista.sort((a, b) => variacaoDe(b) - variacaoDe(a));
+    }
     return lista;
   }
 
@@ -206,19 +215,19 @@ export async function render(raiz, ctx) {
       <div class="tabela-rolagem"><table class="tabela-relatorio">
         <thead>
           <tr>
-            <th>Cód. Fornec.</th>
+            <th>Cód.<br>Fornec.</th>
             <th>Descrição fornecedor</th>
             <th>Nº NF</th>
             <th>Série</th>
             <th>SKU</th>
             <th>Descrição</th>
-            <th class="num">Custo anterior</th>
-            <th class="num">Custo atual</th>
+            <th class="num">Custo<br>anterior</th>
+            <th class="num">Custo<br>atual</th>
             <th class="num">Variação (%)</th>
-            <th class="num">Margem alvo</th>
-            <th class="num">Margem praticada</th>
+            <th class="num">Margem<br>alvo</th>
+            <th class="num">Margem<br>praticada</th>
             <th class="num">Sugestão de preço</th>
-            <th class="num">Custo gerencial</th>
+            <th class="num">Custo<br>gerencial</th>
             <th class="num">Preço on-line</th>
             <th class="num">Preço off-line</th>
             <th class="num">Diagnóstico</th>
