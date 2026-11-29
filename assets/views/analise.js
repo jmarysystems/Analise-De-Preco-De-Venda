@@ -1,6 +1,6 @@
 // Análise de Alteração de Preço de Venda.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261129b';
-import * as ui from '../ui.js?v=20261129b';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261129c';
+import * as ui from '../ui.js?v=20261129c';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -85,7 +85,11 @@ export async function render(raiz, ctx) {
             <option value="data" selected>Data (mais recente)</option>
             <option value="sku">SKU</option>
             <option value="margem">Margem praticada (menor)</option>
+            <option value="margem_maior">Margem praticada (maior)</option>
             <option value="diferenca">Diferença de custo (maior)</option>
+            <option value="diferenca_menor">Diferença de custo (menor)</option>
+            <option value="custo_maior">Custo atual maior que o anterior</option>
+            <option value="custo_menor">Custo atual menor que o anterior</option>
           </select></label>
       </div>
     </div>
@@ -156,17 +160,31 @@ export async function render(raiz, ctx) {
         .toLowerCase().includes(t);
     });
 
-    if (ordenar === 'sku') return lista.sort((a, b) => String(a.sku).localeCompare(String(b.sku)));
+    const diferenca = (l) => (Number(l.custo_atual) || 0) - (Number(l.custo_anterior) || 0);
+
+    // filtros de variação de custo
+    let resultado = lista;
+    if (ordenar === 'custo_maior') resultado = lista.filter((l) => diferenca(l) > 0);
+    if (ordenar === 'custo_menor') resultado = lista.filter((l) => diferenca(l) < 0);
+
+    if (ordenar === 'sku') {
+      return resultado.sort((a, b) => String(a.sku).localeCompare(String(b.sku)));
+    }
     if (ordenar === 'margem') {
-      return lista.sort((a, b) => (Number(a.margem_praticada) || 0)
+      return resultado.sort((a, b) => (Number(a.margem_praticada) || 0)
         - (Number(b.margem_praticada) || 0));
     }
-    if (ordenar === 'diferenca') {
-      return lista.sort((a, b) => ((Number(b.custo_atual) || 0)
-        - (Number(b.custo_anterior) || 0))
-        - ((Number(a.custo_atual) || 0) - (Number(a.custo_anterior) || 0)));
+    if (ordenar === 'margem_maior') {
+      return resultado.sort((a, b) => (Number(b.margem_praticada) || 0)
+        - (Number(a.margem_praticada) || 0));
     }
-    return lista;
+    if (ordenar === 'diferenca' || ordenar === 'custo_maior') {
+      return resultado.sort((a, b) => diferenca(b) - diferenca(a));
+    }
+    if (ordenar === 'diferenca_menor' || ordenar === 'custo_menor') {
+      return resultado.sort((a, b) => diferenca(a) - diferenca(b));
+    }
+    return resultado;
   }
 
   function desenhar() {

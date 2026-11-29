@@ -451,9 +451,11 @@ input[type="checkbox"], input[type="radio"] { width: auto; }
 .tabela-relatorio{width:100%;border-collapse:collapse;font-size:12px;background:#fff}
 .tabela-relatorio thead th{background:#0f2744;color:#fff;font-size:10px;font-weight:600;
   text-transform:uppercase;letter-spacing:.3px;padding:8px 8px;text-align:left;
-  border:1px solid #0f2744;white-space:nowrap}
-.tabela-relatorio tbody td{border:1px solid #e2e8f0;padding:6px 8px;vertical-align:middle}
-.tabela-relatorio tbody tr:nth-child(even){background:#f8fafc}
+  border:1px solid #2b3a4a;white-space:nowrap}
+.tabela-relatorio tbody td{border:1px solid #2b3a4a;padding:6px 8px;vertical-align:middle;
+  background:#fff}
+.tabela-relatorio tbody tr{transition:background .12s}
+.tabela-relatorio tbody tr:hover td{background:#fdf3c4}
 .tabela-relatorio .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .tabela-relatorio td.abaixo{background:#fdecea;color:#b3261e;font-weight:700}
 .tabela-relatorio tfoot td{background:#e5e7eb;font-weight:700;padding:7px 8px;
