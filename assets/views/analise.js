@@ -1,6 +1,6 @@
 // Análise de Alteração de Preço de Venda.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261129a';
-import * as ui from '../ui.js?v=20261129a';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261129b';
+import * as ui from '../ui.js?v=20261129b';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -56,6 +56,7 @@ export async function render(raiz, ctx) {
   let termo = '';
   let lojaFiltro = '';
   let periodo = 'todos';   // todos | 30 | 90 | mes
+  let dataFiltro = '';     // aaaa-mm-dd
   let ordenar = 'data';    // data | sku | margem
   let ocupado = false;
 
@@ -70,6 +71,8 @@ export async function render(raiz, ctx) {
             <option value="">Todas</option>
             ${lojas.map((l) => `<option value="${ui.esc(l.nome)}">${ui.esc(l.nome)}</option>`).join('')}
           </select></label>
+        <label class="campo"><span>Data</span>
+          <input type="date" id="filtro-data"></label>
         <label class="campo"><span>Período</span>
           <select id="filtro-periodo">
             <option value="todos" selected>Todo o período</option>
@@ -108,6 +111,7 @@ export async function render(raiz, ctx) {
   const filtro = raiz.querySelector('#filtro');
   const selLoja = raiz.querySelector('#filtro-loja');
   const selPeriodo = raiz.querySelector('#filtro-periodo');
+  const campoData = raiz.querySelector('#filtro-data');
   const selOrdenar = raiz.querySelector('#ordenar');
 
   // ---------------------------------------------------------------- dados
@@ -138,6 +142,8 @@ export async function render(raiz, ctx) {
 
     const lista = linhas.filter((l) => {
       if (lojaFiltro && (l.loja || '') !== lojaFiltro) return false;
+
+      if (dataFiltro && String(l.data || '').slice(0, 10) !== dataFiltro) return false;
 
       if (limite) {
         const d = new Date(`${String(l.data).slice(0, 10)}T00:00:00`);
@@ -176,11 +182,9 @@ export async function render(raiz, ctx) {
       (Number(l.custo_atual) || 0) - (Number(l.custo_anterior) || 0)), 0);
 
     alvo.innerHTML = `
-      <div class="tabela-rolagem"><table>
+      <div class="tabela-rolagem"><table class="tabela-relatorio">
         <thead>
           <tr>
-            <th>Data</th>
-            <th>Loja</th>
             <th>Cód. Fornec.</th>
             <th>Descrição fornecedor</th>
             <th>Nº NF</th>
@@ -200,8 +204,6 @@ export async function render(raiz, ctx) {
         </thead>
         <tbody>
           ${lista.map((l) => `<tr>
-            <td>${dataBR(l.data)}</td>
-            <td>${ui.esc(l.loja || '—')}</td>
             <td class="mono">${ui.esc(l.cod_fornecedor || '—')}</td>
             <td>${ui.esc(l.fornecedor || '—')}</td>
             <td class="mono">${ui.esc(l.numero_nf || '—')}</td>
@@ -211,7 +213,7 @@ export async function render(raiz, ctx) {
             <td class="num">${l.custo_anterior === null ? '—' : moeda(l.custo_anterior)}</td>
             <td class="num">${pct(l.margem_lucro)}</td>
             <td class="num">${l.custo_atual === null ? '—' : moeda(l.custo_atual)}</td>
-            <td class="num ${(Number(l.margem_praticada) || 0) < (Number(l.margem_lucro) || 0) ? 'atencao' : ''}">${
+            <td class="num ${(Number(l.margem_praticada) || 0) < (Number(l.margem_lucro) || 0) ? 'abaixo' : ''}">${
               pct(l.margem_praticada)}</td>
             <td class="num">${l.sugestao_preco === null ? '—' : moeda(l.sugestao_preco)}</td>
             <td class="num">${l.custo_gerencial === null ? '—' : moeda(l.custo_gerencial)}</td>
@@ -225,8 +227,8 @@ export async function render(raiz, ctx) {
           </tr>`).join('')}
         </tbody>
         <tfoot><tr>
-          <th colspan="8" class="num">Variação total de custo</th>
-          <th colspan="8" class="num">${moeda(variacaoCusto)}</th>
+          <th colspan="6" class="num">Variação total de custo</th>
+          <th colspan="7" class="num">${moeda(variacaoCusto)}</th>
           <th></th>
         </tr></tfoot>
       </table></div>`;
@@ -634,6 +636,7 @@ export async function render(raiz, ctx) {
   });
 
   selLoja.addEventListener('change', () => { lojaFiltro = selLoja.value; desenhar(); });
+  campoData.addEventListener('change', () => { dataFiltro = campoData.value; desenhar(); });
   selPeriodo.addEventListener('change', () => { periodo = selPeriodo.value; desenhar(); });
   selOrdenar.addEventListener('change', () => { ordenar = selOrdenar.value; desenhar(); });
 

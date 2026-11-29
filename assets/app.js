@@ -1,8 +1,8 @@
 // Shell: login, layout e rota única.
-import { sb, sair, sessao, meuPerfil, entrar, minhasPermissoes } from './api.js?v=20261129a';
-import { SISTEMA } from './config.js?v=20261129a';
-import * as analise from './views/analise.js?v=20261129a';
-import * as ui from './ui.js?v=20261129a';
+import { sb, sair, sessao, meuPerfil, entrar, minhasPermissoes } from './api.js?v=20261129b';
+import { SISTEMA } from './config.js?v=20261129b';
+import * as analise from './views/analise.js?v=20261129b';
+import * as ui from './ui.js?v=20261129b';
 const app = document.getElementById('app');
 let perfil = null;
 
@@ -51,23 +51,24 @@ function telaLogin(mensagem = '') {
 
 function iniciarApp() {
   app.innerHTML = `
-    <div class="app">
-      <aside class="sidebar">
-        <div class="marca"><span class="marca-icone">▣</span>${ui.esc(SISTEMA)}</div>
-        <nav>
-          <a class="nav-item ativo" data-rota="analise" href="#/analise">
-            <span class="icone">▦</span>Análise de Preço</a>
+    <div class="topo-app">
+      <header class="topo-nav">
+        <div class="topo-marca">
+          <span class="topo-icone">▦</span>
+          <span>${ui.esc(SISTEMA)}</span>
+        </div>
+        <nav class="topo-menu">
+          <a class="topo-item ativo" data-rota="analise" href="#/analise">
+            <span class="icone">▤</span>Análise de Preço</a>
         </nav>
-        <div class="sidebar-rodape">
-          <div class="quem">${ui.esc(perfil.nome)}</div>
-          <div class="papel">${ui.esc(ROTULOS[perfil.tipo] || perfil.tipo)}</div>
+        <div class="topo-usuario">
+          <span>${ui.esc(perfil.nome)}</span>
           <button type="button" id="sair">Sair</button>
         </div>
-      </aside>
-      <div class="conteudo">
-        <header class="topbar"><h1 id="titulo">${ui.esc(SISTEMA)}</h1></header>
-        <main id="view"><div class="carregando">Carregando…</div></main>
-      </div>
+      </header>
+      <main id="view" class="topo-conteudo">
+        <div class="carregando">Carregando…</div>
+      </main>
     </div>`;
 
   document.getElementById('sair').addEventListener('click', async () => {
@@ -95,7 +96,6 @@ async function navegar() {
     irPara: (hash) => { location.hash = hash; },
     recarregar: () => navegar(),
     setTitulo: (texto) => {
-      document.getElementById('titulo').textContent = texto;
       document.title = `${texto} · ${SISTEMA}`;
     },
   };
@@ -103,7 +103,7 @@ async function navegar() {
   raiz.innerHTML = '<div class="carregando">Carregando…</div>';
 
   const rota = (location.hash || '#/analise').replace(/^#\/?/, '').split('/')[0] || 'analise';
-  for (const link of document.querySelectorAll('.nav-item')) {
+  for (const link of document.querySelectorAll('.topo-item')) {
     link.classList.toggle('ativo', link.dataset.rota === rota);
   }
 
