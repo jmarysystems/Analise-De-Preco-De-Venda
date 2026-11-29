@@ -1,6 +1,6 @@
 // Análise de Alteração de Preço de Venda.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261129e';
-import * as ui from '../ui.js?v=20261129e';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261129f';
+import * as ui from '../ui.js?v=20261129f';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -77,6 +77,7 @@ export async function render(raiz, ctx) {
             <option value="" selected>Todas</option>
             <option value="custo_maior">Custo atual maior que o anterior</option>
             <option value="custo_menor">Custo atual menor que o anterior</option>
+            <option value="prejuizo">Itens em Prejuízo Direto</option>
             <option value="margem_menor">Margem praticada menor que a cadastrada</option>
             <option value="margem_maior">Margem praticada maior que a cadastrada</option>
             <option value="margem_abaixo_30">Margem praticada abaixo de 30%</option>
@@ -151,6 +152,7 @@ export async function render(raiz, ctx) {
     const praticada = Number(l.margem_praticada) || 0;
     const cadastrada = Number(l.margem_lucro) || 0;
 
+    if (variacao === 'prejuizo') return praticada < 0;
     if (variacao === 'custo_maior') return diferenca > 0;
     if (variacao === 'custo_menor') return diferenca < 0;
     if (variacao === 'margem_menor') return praticada < cadastrada;
@@ -211,18 +213,29 @@ export async function render(raiz, ctx) {
             <th>SKU</th>
             <th>Descrição</th>
             <th class="num">Custo anterior</th>
-            <th class="num">Margem lucro</th>
             <th class="num">Custo atual</th>
+            <th class="num">Variação (%)</th>
+            <th class="num">Margem alvo</th>
             <th class="num">Margem praticada</th>
             <th class="num">Sugestão de preço</th>
             <th class="num">Custo gerencial</th>
             <th class="num">Preço on-line</th>
             <th class="num">Preço off-line</th>
+            <th class="num">Diagnóstico</th>
             <th></th>
           </tr>
         </thead>
         <tbody>
-          ${lista.map((l) => `<tr>
+          ${lista.map((l) => {
+            const anterior = Number(l.custo_anterior) || 0;
+            const atual = Number(l.custo_atual) || 0;
+            const variacaoPct = anterior ? ((atual - anterior) / anterior) * 100 : null;
+            const praticada = Number(l.margem_praticada) || 0;
+            const alvo = Number(l.margem_lucro) || 0;
+            const preco = Number(l.preco_offline) || Number(l.preco_online) || 0;
+            const prejuizo = praticada < 0 ? atual - preco : 0;
+
+            return `<tr>
             <td class="mono">${ui.esc(l.cod_fornecedor || '—')}</td>
             <td>${ui.esc(l.fornecedor || '—')}</td>
             <td class="mono">${ui.esc(l.numero_nf || '—')}</td>
@@ -230,25 +243,33 @@ export async function render(raiz, ctx) {
             <td class="mono">${ui.esc(l.sku || '')}</td>
             <td>${ui.esc(l.descricao || '')}</td>
             <td class="num">${l.custo_anterior === null ? '—' : moeda(l.custo_anterior)}</td>
+            <td class="num forte">${l.custo_atual === null ? '—' : moeda(l.custo_atual)}</td>
+            <td class="num">${variacaoPct === null ? '—'
+              : `<span class="variacao ${variacaoPct > 0 ? 'alta' : variacaoPct < 0 ? 'baixa' : ''}">${
+                variacaoPct > 0 ? '+' : ''}${
+                variacaoPct.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%</span>`}</td>
             <td class="num">${pct(l.margem_lucro)}</td>
-            <td class="num">${l.custo_atual === null ? '—' : moeda(l.custo_atual)}</td>
-            <td class="num ${(Number(l.margem_praticada) || 0) < (Number(l.margem_lucro) || 0) ? 'abaixo' : ''}">${
-              pct(l.margem_praticada)}</td>
+            <td class="num ${praticada < alvo ? 'abaixo' : ''}">${pct(l.margem_praticada)}</td>
             <td class="num">${l.sugestao_preco === null ? '—' : moeda(l.sugestao_preco)}</td>
             <td class="num">${l.custo_gerencial === null ? '—' : moeda(l.custo_gerencial)}</td>
             <td class="num">${l.preco_online === null ? '—' : moeda(l.preco_online)}</td>
             <td class="num">${l.preco_offline === null ? '—' : moeda(l.preco_offline)}</td>
+            <td>${praticada < 0
+              ? `<span class="diag ruim">Prejuízo Direto (-${moeda(prejuizo)}/un)</span>`
+              : praticada < alvo
+                ? '<span class="diag alerta">Abaixo da margem alvo</span>'
+                : '<span class="diag ok">Margem adequada</span>'}</td>
             <td class="acoes">${podeEditar
               ? `<button type="button" class="botao-pequeno" data-editar="${ui.esc(l.id)}">Editar</button>
                  ${podeExcluir ? `<button type="button" class="botao-pequeno botao-perigo"
                    data-excluir="${ui.esc(l.id)}">Excluir</button>` : ''}`
               : ''}</td>
-          </tr>`).join('')}
+          </tr>`;
+          }).join('')}
         </tbody>
         <tfoot><tr>
           <th colspan="6" class="num">Variação total de custo</th>
-          <th colspan="7" class="num">${moeda(variacaoCusto)}</th>
-          <th></th>
+          <th colspan="11" class="num">${moeda(variacaoCusto)}</th>
         </tr></tfoot>
       </table></div>`;
 
@@ -524,8 +545,15 @@ export async function render(raiz, ctx) {
         <td class="mono">${l.sku || ''}</td>
         <td>${l.descricao || ''}</td>
         <td class="num">${l.custo_anterior === null ? '' : moeda(l.custo_anterior)}</td>
-        <td class="num">${pct(l.margem_lucro)}</td>
         <td class="num">${l.custo_atual === null ? '' : moeda(l.custo_atual)}</td>
+        <td class="num">${(() => {
+          const a = Number(l.custo_anterior) || 0;
+          const b = Number(l.custo_atual) || 0;
+          if (!a) return '';
+          const p = ((b - a) / a) * 100;
+          return `${p > 0 ? '+' : ''}${p.toFixed(2).replace('.', ',')}%`;
+        })()}</td>
+        <td class="num">${pct(l.margem_lucro)}</td>
         <td class="num ${(Number(l.margem_praticada) || 0) < (Number(l.margem_lucro) || 0)
           ? 'zero' : ''}">${pct(l.margem_praticada)}</td>
         <td class="num">${l.sugestao_preco === null ? '' : moeda(l.sugestao_preco)}</td>
@@ -566,8 +594,9 @@ export async function render(raiz, ctx) {
     <thead><tr>
       <th>Data</th><th>Loja</th><th>Cód. Forn.</th><th>Descrição fornecedor</th>
       <th>Nº NF</th><th>Série</th><th>SKU</th><th>Descrição</th>
-      <th class="num">Custo anterior</th><th class="num">Margem lucro</th>
-      <th class="num">Custo atual</th><th class="num">Margem praticada</th>
+      <th class="num">Custo anterior</th><th class="num">Custo atual</th>
+      <th class="num">Variação (%)</th><th class="num">Margem alvo</th>
+      <th class="num">Margem praticada</th>
       <th class="num">Sugestão</th><th class="num">Custo gerencial</th>
       <th class="num">Preço on-line</th><th class="num">Preço off-line</th>
     </tr></thead>
@@ -600,16 +629,20 @@ export async function render(raiz, ctx) {
       if (!lista.length) { ui.toast('Nada para exportar.', 'erro'); return; }
 
       const dados = [['DATA', 'LOJA', 'CÓD. FORNEC.', 'DESCRIÇÃO FORNECEDOR',
-        'Nº NF', 'SÉRIE NF', 'SKU', 'DESCRIÇÃO', 'CUSTO ANTERIOR',
-        'MARGEM LUCRO (%)', 'CUSTO ATUAL', '% MARGEM PRATICADA',
+        'Nº NF', 'SÉRIE NF', 'SKU', 'DESCRIÇÃO', 'CUSTO ANTERIOR', 'CUSTO ATUAL',
+        'VARIAÇÃO (%)', 'MARGEM ALVO (%)', '% MARGEM PRATICADA',
         'SUGESTÃO DE PREÇO', 'CUSTO GERENCIAL', 'PREÇO ON-LINE', 'PREÇO OFF-LINE']];
 
       for (const l of lista) {
+        const anterior = Number(l.custo_anterior) || 0;
+        const atual = Number(l.custo_atual) || 0;
+        const variacaoPct = anterior ? ((atual - anterior) / anterior) * 100 : 0;
+
         dados.push([
           dataBR(l.data), l.loja || '', l.cod_fornecedor || '', l.fornecedor || '',
           l.numero_nf || '', l.serie_nf || '', l.sku || '', l.descricao || '',
-          Number(l.custo_anterior) || 0, Number(l.margem_lucro) || 0,
-          Number(l.custo_atual) || 0, Number(l.margem_praticada) || 0,
+          anterior, atual, Number(variacaoPct.toFixed(2)),
+          Number(l.margem_lucro) || 0, Number(l.margem_praticada) || 0,
           Number(l.sugestao_preco) || 0, Number(l.custo_gerencial) || 0,
           Number(l.preco_online) || 0, Number(l.preco_offline) || 0,
         ]);

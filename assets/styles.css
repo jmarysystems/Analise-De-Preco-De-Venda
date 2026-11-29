@@ -460,3 +460,14 @@ input[type="checkbox"], input[type="radio"] { width: auto; }
 .tabela-relatorio td.abaixo{background:#fdecea;color:#b3261e;font-weight:700}
 .tabela-relatorio tfoot td{background:#e5e7eb;font-weight:700;padding:7px 8px;
   border:1px solid #d1d5db}
+
+/* variação de custo e diagnóstico */
+.tabela-relatorio .variacao{display:inline-block;padding:2px 7px;border-radius:5px;
+  font-weight:600;font-size:11px}
+.tabela-relatorio .variacao.alta{background:#fdecea;color:#b3261e}
+.tabela-relatorio .variacao.baixa{background:#dcfce7;color:#15803d}
+.tabela-relatorio td.forte{font-weight:700}
+.tabela-relatorio .diag{font-size:11px}
+.tabela-relatorio .diag.ruim{color:#b3261e;font-weight:600}
+.tabela-relatorio .diag.alerta{color:#b45309}
+.tabela-relatorio .diag.ok{color:#15803d}
