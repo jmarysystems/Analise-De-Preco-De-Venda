@@ -1,6 +1,6 @@
 // Análise de Alteração de Preço de Venda.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261129c';
-import * as ui from '../ui.js?v=20261129c';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261129d';
+import * as ui from '../ui.js?v=20261129d';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -57,6 +57,7 @@ export async function render(raiz, ctx) {
   let lojaFiltro = '';
   let periodo = 'todos';   // todos | 30 | 90 | mes
   let dataFiltro = '';     // aaaa-mm-dd
+  let variacao = '';       // '' | custo_maior | custo_menor | margem_*
   let ordenar = 'data';    // data | sku | margem
   let ocupado = false;
 
@@ -71,6 +72,16 @@ export async function render(raiz, ctx) {
             <option value="">Todas</option>
             ${lojas.map((l) => `<option value="${ui.esc(l.nome)}">${ui.esc(l.nome)}</option>`).join('')}
           </select></label>
+        <label class="campo"><span>Variação</span>
+          <select id="filtro-variacao">
+            <option value="" selected>Todas</option>
+            <option value="custo_maior">Custo atual maior que o anterior</option>
+            <option value="custo_menor">Custo atual menor que o anterior</option>
+            <option value="margem_menor">Margem praticada menor que a cadastrada</option>
+            <option value="margem_maior">Margem praticada maior que a cadastrada</option>
+            <option value="margem_abaixo_30">Margem praticada abaixo de 30%</option>
+            <option value="margem_acima_50">Margem praticada acima de 50%</option>
+          </select></label>
         <label class="campo"><span>Data</span>
           <input type="date" id="filtro-data"></label>
         <label class="campo"><span>Período</span>
@@ -84,12 +95,6 @@ export async function render(raiz, ctx) {
           <select id="ordenar">
             <option value="data" selected>Data (mais recente)</option>
             <option value="sku">SKU</option>
-            <option value="margem">Margem praticada (menor)</option>
-            <option value="margem_maior">Margem praticada (maior)</option>
-            <option value="diferenca">Diferença de custo (maior)</option>
-            <option value="diferenca_menor">Diferença de custo (menor)</option>
-            <option value="custo_maior">Custo atual maior que o anterior</option>
-            <option value="custo_menor">Custo atual menor que o anterior</option>
           </select></label>
       </div>
     </div>
@@ -116,6 +121,7 @@ export async function render(raiz, ctx) {
   const selLoja = raiz.querySelector('#filtro-loja');
   const selPeriodo = raiz.querySelector('#filtro-periodo');
   const campoData = raiz.querySelector('#filtro-data');
+  const selVariacao = raiz.querySelector('#filtro-variacao');
   const selOrdenar = raiz.querySelector('#ordenar');
 
   // ---------------------------------------------------------------- dados
@@ -140,6 +146,20 @@ export async function render(raiz, ctx) {
     return new Date(hoje.getTime() - dias * 86400000);
   }
 
+  function passaNaVariacao(l) {
+    const diferenca = (Number(l.custo_atual) || 0) - (Number(l.custo_anterior) || 0);
+    const praticada = Number(l.margem_praticada) || 0;
+    const cadastrada = Number(l.margem_lucro) || 0;
+
+    if (variacao === 'custo_maior') return diferenca > 0;
+    if (variacao === 'custo_menor') return diferenca < 0;
+    if (variacao === 'margem_menor') return praticada < cadastrada;
+    if (variacao === 'margem_maior') return praticada > cadastrada;
+    if (variacao === 'margem_abaixo_30') return praticada < 30;
+    if (variacao === 'margem_acima_50') return praticada > 50;
+    return true;
+  }
+
   function filtradas() {
     const t = termo.toLowerCase();
     const limite = limitePeriodo();
@@ -160,31 +180,10 @@ export async function render(raiz, ctx) {
         .toLowerCase().includes(t);
     });
 
-    const diferenca = (l) => (Number(l.custo_atual) || 0) - (Number(l.custo_anterior) || 0);
-
-    // filtros de variação de custo
-    let resultado = lista;
-    if (ordenar === 'custo_maior') resultado = lista.filter((l) => diferenca(l) > 0);
-    if (ordenar === 'custo_menor') resultado = lista.filter((l) => diferenca(l) < 0);
-
     if (ordenar === 'sku') {
-      return resultado.sort((a, b) => String(a.sku).localeCompare(String(b.sku)));
+      return lista.sort((a, b) => String(a.sku).localeCompare(String(b.sku)));
     }
-    if (ordenar === 'margem') {
-      return resultado.sort((a, b) => (Number(a.margem_praticada) || 0)
-        - (Number(b.margem_praticada) || 0));
-    }
-    if (ordenar === 'margem_maior') {
-      return resultado.sort((a, b) => (Number(b.margem_praticada) || 0)
-        - (Number(a.margem_praticada) || 0));
-    }
-    if (ordenar === 'diferenca' || ordenar === 'custo_maior') {
-      return resultado.sort((a, b) => diferenca(b) - diferenca(a));
-    }
-    if (ordenar === 'diferenca_menor' || ordenar === 'custo_menor') {
-      return resultado.sort((a, b) => diferenca(a) - diferenca(b));
-    }
-    return resultado;
+    return lista;
   }
 
   function desenhar() {
@@ -655,6 +654,7 @@ export async function render(raiz, ctx) {
 
   selLoja.addEventListener('change', () => { lojaFiltro = selLoja.value; desenhar(); });
   campoData.addEventListener('change', () => { dataFiltro = campoData.value; desenhar(); });
+  selVariacao.addEventListener('change', () => { variacao = selVariacao.value; desenhar(); });
   selPeriodo.addEventListener('change', () => { periodo = selPeriodo.value; desenhar(); });
   selOrdenar.addEventListener('change', () => { ordenar = selOrdenar.value; desenhar(); });
 
