@@ -1,0 +1,661 @@
+// Análise de Alteração de Preço de Venda.
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261129a';
+import * as ui from '../ui.js?v=20261129a';
+
+const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
+  style: 'currency', currency: 'BRL',
+});
+
+const numero = (v) => {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(String(v).replace(/\./g, '').replace(',', '.'));
+  return Number.isFinite(n) ? n : null;
+};
+
+const pct = (v) => (v === null || v === undefined || v === ''
+  ? '—'
+  : `${Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`);
+
+const dataBR = (v) => {
+  if (!v) return '—';
+  const [a, m, d] = String(v).slice(0, 10).split('-');
+  return `${d}/${m}/${a}`;
+};
+
+/** Margem praticada: (preço - custo atual) / preço */
+function calcularMargem(custo, preco) {
+  const c = Number(custo) || 0;
+  const p = Number(preco) || 0;
+  if (!p) return null;
+  return ((p - c) / p) * 100;
+}
+
+/** Sugestão de preço: custo / (1 - margem%) */
+function calcularSugestao(custo, margem) {
+  const c = Number(custo) || 0;
+  const m = Number(margem);
+  if (!c || !Number.isFinite(m) || m >= 100) return null;
+  return c / (1 - m / 100);
+}
+
+const CAMPOS_TEXTO = ['loja', 'cod_fornecedor', 'fornecedor', 'numero_nf',
+  'serie_nf', 'sku', 'descricao'];
+
+const CAMPOS_NUMERO = ['custo_anterior', 'margem_lucro', 'custo_atual',
+  'custo_gerencial', 'preco_online', 'preco_offline'];
+
+export async function render(raiz, ctx) {
+  ctx.setTitulo('Análise de Alteração de Preço');
+
+  const podeEditar = ctx.pode('preco', 'editar') || ctx.pode('preco', 'cadastrar');
+  const podeExcluir = ctx.pode('preco', 'excluir') || ctx.pode('preco', 'editar');
+
+  const lojas = await listar('arm_lojas', { ordem: 'nome' });
+
+  let linhas = [];
+  let termo = '';
+  let lojaFiltro = '';
+  let periodo = 'todos';   // todos | 30 | 90 | mes
+  let ordenar = 'data';    // data | sku | margem
+  let ocupado = false;
+
+  raiz.innerHTML = `
+    <div class="cartao" style="margin-bottom:16px">
+      <div class="grade grade-3" style="max-width:1200px">
+        <label class="campo"><span>Filtrar</span>
+          <input type="search" id="filtro"
+                 placeholder="SKU, descrição, fornecedor ou NF"></label>
+        <label class="campo"><span>Loja</span>
+          <select id="filtro-loja">
+            <option value="">Todas</option>
+            ${lojas.map((l) => `<option value="${ui.esc(l.nome)}">${ui.esc(l.nome)}</option>`).join('')}
+          </select></label>
+        <label class="campo"><span>Período</span>
+          <select id="filtro-periodo">
+            <option value="todos" selected>Todo o período</option>
+            <option value="30">Últimos 30 dias</option>
+            <option value="90">Últimos 90 dias</option>
+            <option value="mes">Mês atual</option>
+          </select></label>
+        <label class="campo"><span>Ordenar por</span>
+          <select id="ordenar">
+            <option value="data" selected>Data (mais recente)</option>
+            <option value="sku">SKU</option>
+            <option value="margem">Margem praticada (menor)</option>
+            <option value="diferenca">Diferença de custo (maior)</option>
+          </select></label>
+      </div>
+    </div>
+
+    <div class="cartao">
+      <div class="cartao-topo">
+        <h2>Análise de alteração de preço</h2>
+        <div class="linha-acoes">
+          <span class="sub" id="resumo"></span>
+          ${podeEditar ? '<button type="button" class="botao-pequeno" id="adicionar">Adicionar linha</button>' : ''}
+          ${podeEditar ? '<button type="button" class="botao-pequeno" id="importar">Importar lista</button>' : ''}
+          <button type="button" class="botao-pequeno" id="imprimir">Imprimir</button>
+          <button type="button" class="botao-pequeno" id="exportar">Exportar Excel</button>
+        </div>
+      </div>
+
+      <input type="file" id="arquivo" accept=".xlsx,.xls,.csv,.tsv,.txt" hidden>
+      <div id="tabela"></div>
+    </div>`;
+
+  const alvo = raiz.querySelector('#tabela');
+  const resumo = raiz.querySelector('#resumo');
+  const filtro = raiz.querySelector('#filtro');
+  const selLoja = raiz.querySelector('#filtro-loja');
+  const selPeriodo = raiz.querySelector('#filtro-periodo');
+  const selOrdenar = raiz.querySelector('#ordenar');
+
+  // ---------------------------------------------------------------- dados
+  async function carregar() {
+    const { data, error } = await sb.from('preco_analises')
+      .select('*')
+      .order('data', { ascending: false })
+      .limit(5000);
+
+    if (error) throw new Error(error.message);
+    linhas = data || [];
+    desenhar();
+  }
+
+  function limitePeriodo() {
+    if (periodo === 'todos') return null;
+    const hoje = new Date();
+    if (periodo === 'mes') {
+      return new Date(hoje.getFullYear(), hoje.getMonth(), 1);
+    }
+    const dias = Number(periodo);
+    return new Date(hoje.getTime() - dias * 86400000);
+  }
+
+  function filtradas() {
+    const t = termo.toLowerCase();
+    const limite = limitePeriodo();
+
+    const lista = linhas.filter((l) => {
+      if (lojaFiltro && (l.loja || '') !== lojaFiltro) return false;
+
+      if (limite) {
+        const d = new Date(`${String(l.data).slice(0, 10)}T00:00:00`);
+        if (d < limite) return false;
+      }
+
+      if (!t) return true;
+      return `${l.sku || ''} ${l.descricao || ''} ${l.fornecedor || ''} `
+        + `${l.cod_fornecedor || ''} ${l.numero_nf || ''} ${l.serie_nf || ''}`
+        .toLowerCase().includes(t);
+    });
+
+    if (ordenar === 'sku') return lista.sort((a, b) => String(a.sku).localeCompare(String(b.sku)));
+    if (ordenar === 'margem') {
+      return lista.sort((a, b) => (Number(a.margem_praticada) || 0)
+        - (Number(b.margem_praticada) || 0));
+    }
+    if (ordenar === 'diferenca') {
+      return lista.sort((a, b) => ((Number(b.custo_atual) || 0)
+        - (Number(b.custo_anterior) || 0))
+        - ((Number(a.custo_atual) || 0) - (Number(a.custo_anterior) || 0)));
+    }
+    return lista;
+  }
+
+  function desenhar() {
+    const lista = filtradas();
+    resumo.textContent = `${ui.num(lista.length, 0)} linha(s)`;
+
+    if (!lista.length) {
+      alvo.innerHTML = ui.vazio('Nenhum registro. Use "Adicionar linha" ou "Importar lista".');
+      return;
+    }
+
+    const variacaoCusto = lista.reduce((s, l) => s + (
+      (Number(l.custo_atual) || 0) - (Number(l.custo_anterior) || 0)), 0);
+
+    alvo.innerHTML = `
+      <div class="tabela-rolagem"><table>
+        <thead>
+          <tr>
+            <th>Data</th>
+            <th>Loja</th>
+            <th>Cód. Fornec.</th>
+            <th>Descrição fornecedor</th>
+            <th>Nº NF</th>
+            <th>Série</th>
+            <th>SKU</th>
+            <th>Descrição</th>
+            <th class="num">Custo anterior</th>
+            <th class="num">Margem lucro</th>
+            <th class="num">Custo atual</th>
+            <th class="num">Margem praticada</th>
+            <th class="num">Sugestão de preço</th>
+            <th class="num">Custo gerencial</th>
+            <th class="num">Preço on-line</th>
+            <th class="num">Preço off-line</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          ${lista.map((l) => `<tr>
+            <td>${dataBR(l.data)}</td>
+            <td>${ui.esc(l.loja || '—')}</td>
+            <td class="mono">${ui.esc(l.cod_fornecedor || '—')}</td>
+            <td>${ui.esc(l.fornecedor || '—')}</td>
+            <td class="mono">${ui.esc(l.numero_nf || '—')}</td>
+            <td class="mono">${ui.esc(l.serie_nf || '—')}</td>
+            <td class="mono">${ui.esc(l.sku || '')}</td>
+            <td>${ui.esc(l.descricao || '')}</td>
+            <td class="num">${l.custo_anterior === null ? '—' : moeda(l.custo_anterior)}</td>
+            <td class="num">${pct(l.margem_lucro)}</td>
+            <td class="num">${l.custo_atual === null ? '—' : moeda(l.custo_atual)}</td>
+            <td class="num ${(Number(l.margem_praticada) || 0) < (Number(l.margem_lucro) || 0) ? 'atencao' : ''}">${
+              pct(l.margem_praticada)}</td>
+            <td class="num">${l.sugestao_preco === null ? '—' : moeda(l.sugestao_preco)}</td>
+            <td class="num">${l.custo_gerencial === null ? '—' : moeda(l.custo_gerencial)}</td>
+            <td class="num">${l.preco_online === null ? '—' : moeda(l.preco_online)}</td>
+            <td class="num">${l.preco_offline === null ? '—' : moeda(l.preco_offline)}</td>
+            <td class="acoes">${podeEditar
+              ? `<button type="button" class="botao-pequeno" data-editar="${ui.esc(l.id)}">Editar</button>
+                 ${podeExcluir ? `<button type="button" class="botao-pequeno botao-perigo"
+                   data-excluir="${ui.esc(l.id)}">Excluir</button>` : ''}`
+              : ''}</td>
+          </tr>`).join('')}
+        </tbody>
+        <tfoot><tr>
+          <th colspan="8" class="num">Variação total de custo</th>
+          <th colspan="8" class="num">${moeda(variacaoCusto)}</th>
+          <th></th>
+        </tr></tfoot>
+      </table></div>`;
+
+    ligar();
+  }
+
+  // ---------------------------------------------------------------- formulário
+  function abrirFormulario(registro) {
+    const editando = !!registro.id;
+    const campo = (rotulo, nome, valor, tipo = 'text', extra = '') => `
+      <label class="campo"><span>${rotulo}</span>
+        <input name="${nome}" type="${tipo}" value="${ui.esc(valor ?? '')}" ${extra}></label>`;
+
+    const { fechar, corpo } = ui.modal({
+      titulo: editando ? 'Editar linha' : 'Adicionar linha',
+      largura: '980px',
+      corpo: `
+        <div class="grade grade-3">
+          ${campo('Data', 'data', (registro.data || new Date().toISOString()).slice(0, 10), 'date')}
+          <label class="campo"><span>Loja</span>
+            <select name="loja">
+              <option value="">—</option>
+              ${lojas.map((l) => `<option value="${ui.esc(l.nome)}" ${
+                l.nome === registro.loja ? 'selected' : ''}>${ui.esc(l.nome)}</option>`).join('')}
+            </select></label>
+          ${campo('Cód. fornecedor', 'cod_fornecedor', registro.cod_fornecedor)}
+          ${campo('Descrição fornecedor', 'fornecedor', registro.fornecedor)}
+          ${campo('Nº nota fiscal', 'numero_nf', registro.numero_nf)}
+          ${campo('Série NF', 'serie_nf', registro.serie_nf)}
+          ${campo('SKU', 'sku', registro.sku)}
+          ${campo('Descrição', 'descricao', registro.descricao)}
+          ${campo('Custo anterior', 'custo_anterior', registro.custo_anterior, 'number', 'step="0.0001"')}
+          ${campo('Margem lucro (%)', 'margem_lucro', registro.margem_lucro, 'number', 'step="0.01"')}
+          ${campo('Custo atual (NF)', 'custo_atual', registro.custo_atual, 'number', 'step="0.0001"')}
+          ${campo('Custo gerencial', 'custo_gerencial', registro.custo_gerencial, 'number', 'step="0.0001"')}
+          ${campo('Preço on-line', 'preco_online', registro.preco_online, 'number', 'step="0.01"')}
+          ${campo('Preço off-line', 'preco_offline', registro.preco_offline, 'number', 'step="0.01"')}
+        </div>
+        <div class="sub" style="margin-top:8px">
+          A <strong>margem praticada</strong> e a <strong>sugestão de preço</strong> são
+          calculadas automaticamente.
+        </div>
+        <div class="linha-acoes" style="margin-top:12px">
+          <button type="button" class="botao-primario" id="salvar">${
+            editando ? 'Salvar' : 'Adicionar'}</button>
+          <button type="button" id="cancelar">Cancelar</button>
+        </div>
+        <div class="sub" id="info" style="margin-top:8px"></div>`,
+    });
+
+    corpo.querySelector('#cancelar').addEventListener('click', fechar);
+
+    corpo.querySelector('#salvar').addEventListener('click', async () => {
+      const dados = {};
+      for (const c of CAMPOS_TEXTO) {
+        const el = corpo.querySelector(`[name="${c}"]`);
+        dados[c] = el ? (el.value.trim() || null) : null;
+      }
+      for (const c of CAMPOS_NUMERO) {
+        const el = corpo.querySelector(`[name="${c}"]`);
+        dados[c] = el ? numero(el.value) : null;
+      }
+      dados.data = corpo.querySelector('[name="data"]').value || null;
+
+      if (!dados.sku) { ui.toast('Informe o SKU.', 'erro'); return; }
+
+      dados.margem_praticada = calcularMargem(
+        dados.custo_atual,
+        dados.preco_offline || dados.preco_online);
+      dados.sugestao_preco = calcularSugestao(dados.custo_atual, dados.margem_lucro);
+
+      const botao = corpo.querySelector('#salvar');
+      botao.disabled = true;
+      botao.textContent = 'Salvando…';
+
+      try {
+        if (editando) await atualizar('preco_analises', registro.id, dados);
+        else {
+          dados.criado_por = ctx.perfil?.id || null;
+          await criar('preco_analises', dados);
+        }
+        ui.toast(editando ? 'Linha atualizada.' : 'Linha adicionada.');
+        fechar();
+        await carregar();
+      } catch (erro) {
+        ui.toast(erro.message, 'erro');
+        botao.disabled = false;
+        botao.textContent = editando ? 'Salvar' : 'Adicionar';
+      }
+    });
+  }
+
+  raiz.querySelector('#adicionar')?.addEventListener('click', () => abrirFormulario({}));
+
+  function ligar() {
+    for (const b of alvo.querySelectorAll('[data-editar]')) {
+      b.addEventListener('click', () => {
+        const l = linhas.find((x) => x.id === b.dataset.editar);
+        if (l) abrirFormulario(l);
+      });
+    }
+    for (const b of alvo.querySelectorAll('[data-excluir]')) {
+      b.addEventListener('click', async () => {
+        if (!window.confirm('Excluir esta linha?')) return;
+        try {
+          await excluir('preco_analises', b.dataset.excluir);
+          ui.toast('Linha excluída.');
+          await carregar();
+        } catch (erro) { ui.toast(erro.message, 'erro'); }
+      });
+    }
+  }
+
+  // ---------------------------------------------------------------- importar
+  raiz.querySelector('#importar')?.addEventListener('click', () => {
+    const { fechar, corpo } = ui.modal({
+      titulo: 'Importar Lista',
+      largura: '980px',
+      corpo: `
+        <div style="display:flex;justify-content:flex-end;margin-bottom:4px">
+          <button type="button" id="cancelar-layout">Cancelar</button>
+        </div>
+
+        <h2 style="font-size:22px;margin:6px 0 14px;color:#111827">Layout de Importação</h2>
+
+        <div class="tabela-rolagem"><table style="font-size:11.5px">
+          <thead><tr>
+            ${['DATA', 'LOJA', 'CÓD. FORNEC.', 'DESCRIÇÃO FORNECEDOR', 'Nº NF', 'SÉRIE NF',
+              'SKU', 'DESCRIÇÃO', 'CUSTO ANTERIOR', 'MARGEM LUCRO', 'CUSTO ATUAL',
+              'CUSTO GERENCIAL', 'PREÇO ON-LINE', 'PREÇO OFF-LINE']
+              .map((c) => `<th style="padding:6px 8px;text-align:left;font-size:10px;
+                color:#374151;border-bottom:1px solid #e5e7eb">${c}</th>`).join('')}
+          </tr></thead>
+        </table></div>
+
+        <div style="margin-top:14px;padding:14px 16px;background:#f8fafc;
+             border:1px solid #e5e7eb;border-radius:8px;color:#4b5563;font-size:13px;
+             line-height:1.55">
+          <p style="margin:0 0 8px">A <strong>primeira linha</strong> do arquivo deve conter
+            estes títulos — a ordem pode variar, o sistema identifica pelo nome.</p>
+          <ul style="margin:0;padding-left:18px">
+            <li><strong>SKU</strong> — obrigatório</li>
+            <li><strong>DATA</strong> — dd/mm/aaaa ou aaaa-mm-dd</li>
+            <li><strong>LOJA</strong> — nome do estabelecimento</li>
+            <li>Valores em reais podem usar vírgula (12,90)</li>
+            <li>Formatos aceitos: <strong>.xlsx</strong>, <strong>.csv</strong> ou
+              <strong>.tsv</strong></li>
+          </ul>
+          <p style="margin:10px 0 0">
+            <strong>Calculados automaticamente:</strong>
+            % margem praticada = (preço off-line − custo atual) ÷ preço off-line;
+            sugestão de preço = custo atual ÷ (1 − margem lucro%).</p>
+        </div>
+
+        <div style="margin-top:16px">
+          <button type="button" class="botao-primario" id="btn-importar">Importar lista</button>
+        </div>`,
+    });
+
+    corpo.querySelector('#cancelar-layout').addEventListener('click', fechar);
+    corpo.querySelector('#btn-importar').addEventListener('click', () => {
+      fechar();
+      raiz.querySelector('#arquivo').click();
+    });
+  });
+
+  raiz.querySelector('#arquivo').addEventListener('change', async (ev) => {
+    const arquivo = ev.target.files?.[0];
+    if (!arquivo) return;
+
+    try {
+      ui.toast('Lendo arquivo…');
+      const linhasArq = await lerArquivo(arquivo);
+      if (!linhasArq.length) { ui.toast('Arquivo vazio.', 'erro'); return; }
+
+      const cabecalho = linhasArq[0].map((c) => String(c || '').trim().toUpperCase());
+      const acha = (opcoes) => cabecalho.findIndex(
+        (h) => opcoes.some((o) => h === o || h.includes(o)));
+
+      const mapa = {
+        data: acha(['DATA']),
+        loja: acha(['LOJA']),
+        cod_fornecedor: acha(['CÓD', 'COD']),
+        fornecedor: acha(['DESCRIÇÃO FORNECEDOR', 'DESCRICAO FORNECEDOR', 'FORNECEDOR']),
+        numero_nf: acha(['Nº NF', 'N. NF', 'NOTA FISCAL', 'NF']),
+        serie_nf: acha(['SÉRIE', 'SERIE']),
+        sku: acha(['SKU']),
+        descricao: acha(['DESCRIÇÃO', 'DESCRICAO']),
+        custo_anterior: acha(['CUSTO ANTERIOR']),
+        margem_lucro: acha(['MARGEM LUCRO', 'LUCRO CADASTRO', 'MARGEM']),
+        custo_atual: acha(['CUSTO ATUAL', 'CUSTO DA NOTA']),
+        custo_gerencial: acha(['CUSTO GERENCIAL']),
+        preco_online: acha(['ON-LINE', 'ONLINE']),
+        preco_offline: acha(['OFF-LINE', 'OFFLINE']),
+      };
+
+      const registros = [];
+      for (const linha of linhasArq.slice(1)) {
+        const pega = (campo) => (mapa[campo] >= 0 ? linha[mapa[campo]] : '');
+        const sku = String(pega('sku') || '').trim();
+        if (!sku) continue;
+
+        const brutoData = String(pega('data') || '').trim();
+        let data = null;
+        const br = brutoData.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+        if (br) data = `${br[3]}-${br[2]}-${br[1]}`;
+        else if (/^\d{4}-\d{2}-\d{2}/.test(brutoData)) data = brutoData.slice(0, 10);
+
+        const custo_atual = numero(pega('custo_atual'));
+        const margem_lucro = numero(pega('margem_lucro'));
+        const preco_offline = numero(pega('preco_offline'));
+        const preco_online = numero(pega('preco_online'));
+
+        registros.push({
+          data: data || new Date().toISOString().slice(0, 10),
+          loja: String(pega('loja') || '').trim() || null,
+          cod_fornecedor: String(pega('cod_fornecedor') || '').trim() || null,
+          fornecedor: String(pega('fornecedor') || '').trim() || null,
+          numero_nf: String(pega('numero_nf') || '').trim() || null,
+          serie_nf: String(pega('serie_nf') || '').trim() || null,
+          sku,
+          descricao: String(pega('descricao') || '').trim() || null,
+          custo_anterior: numero(pega('custo_anterior')),
+          margem_lucro,
+          custo_atual,
+          custo_gerencial: numero(pega('custo_gerencial')),
+          preco_online,
+          preco_offline,
+          margem_praticada: calcularMargem(custo_atual, preco_offline || preco_online),
+          sugestao_preco: calcularSugestao(custo_atual, margem_lucro),
+        });
+      }
+
+      if (!registros.length) { ui.toast('Nenhuma linha válida (SKU).', 'erro'); return; }
+
+      let inseridos = 0;
+      for (let i = 0; i < registros.length; i += 100) {
+        const lote = registros.slice(i, i + 100);
+        const { error } = await sb.from('preco_analises').insert(lote);
+        if (error) throw new Error(error.message);
+        inseridos += lote.length;
+      }
+
+      ui.toast(`${inseridos} linha(s) importada(s).`);
+      await carregar();
+    } catch (erro) {
+      ui.toast(erro.message, 'erro');
+    } finally {
+      ev.target.value = '';
+    }
+  });
+
+  // ---------------------------------------------------------------- impressão
+  raiz.querySelector('#imprimir')?.addEventListener('click', () => {
+    if (ocupado) return;
+    ocupado = true;
+
+    try {
+      const lista = filtradas();
+      if (!lista.length) { ui.toast('Nada para imprimir.', 'erro'); return; }
+
+      const totalCusto = lista.reduce((s, l) => s + (Number(l.custo_atual) || 0), 0);
+      const abaixo = lista.filter((l) => (Number(l.margem_praticada) || 0)
+        < (Number(l.margem_lucro) || 0)).length;
+
+      const linhasHtml = lista.map((l) => `<tr>
+        <td>${dataBR(l.data)}</td>
+        <td>${l.loja || ''}</td>
+        <td>${l.cod_fornecedor || ''}</td>
+        <td>${l.fornecedor || ''}</td>
+        <td>${l.numero_nf || ''}</td>
+        <td>${l.serie_nf || ''}</td>
+        <td class="mono">${l.sku || ''}</td>
+        <td>${l.descricao || ''}</td>
+        <td class="num">${l.custo_anterior === null ? '' : moeda(l.custo_anterior)}</td>
+        <td class="num">${pct(l.margem_lucro)}</td>
+        <td class="num">${l.custo_atual === null ? '' : moeda(l.custo_atual)}</td>
+        <td class="num ${(Number(l.margem_praticada) || 0) < (Number(l.margem_lucro) || 0)
+          ? 'zero' : ''}">${pct(l.margem_praticada)}</td>
+        <td class="num">${l.sugestao_preco === null ? '' : moeda(l.sugestao_preco)}</td>
+        <td class="num">${l.custo_gerencial === null ? '' : moeda(l.custo_gerencial)}</td>
+        <td class="num">${l.preco_online === null ? '' : moeda(l.preco_online)}</td>
+        <td class="num">${l.preco_offline === null ? '' : moeda(l.preco_offline)}</td>
+      </tr>`).join('');
+
+      const html = `<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<title>Análise de Alteração de Preço de Venda</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;padding:22px 24px;font-family:"Segoe UI",Arial,sans-serif;color:#111827;
+       font-size:9.5px}
+  h1{font-size:18px;margin:0 0 4px;color:#0f2744}
+  .sub{color:#6b7280;font-size:9px}
+  .topo{display:flex;justify-content:space-between;border-bottom:2px solid #0f2744;
+        padding-bottom:8px;margin-bottom:12px}
+  table{width:100%;border-collapse:collapse}
+  th,td{border:1px solid #d1d5db;padding:3px 5px;text-align:left}
+  th{background:#0f2744;color:#fff;font-size:8px;text-transform:uppercase}
+  td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+  td.mono{font-family:ui-monospace,Consolas,monospace}
+  td.zero{color:#b3261e;font-weight:700;background:#fdecea}
+  tfoot td{background:#e5e7eb;font-weight:700}
+  .rodape{margin-top:8px;font-size:8.5px;color:#6b7280}
+  @page{size:A4 landscape;margin:8mm}
+</style></head><body>
+  <div class="topo">
+    <div><h1>Análise de Alteração de Preço de Venda</h1>
+      <div class="sub">${lista.length} linha(s)${lojaFiltro ? ` · ${lojaFiltro}` : ''}${
+        termo ? ` · filtro: “${termo}”` : ''} · ${abaixo} abaixo da margem cadastrada</div></div>
+    <div class="sub" style="text-align:right">Emissão: ${
+      new Date().toLocaleDateString('pt-BR')}</div>
+  </div>
+  <table>
+    <thead><tr>
+      <th>Data</th><th>Loja</th><th>Cód. Forn.</th><th>Descrição fornecedor</th>
+      <th>Nº NF</th><th>Série</th><th>SKU</th><th>Descrição</th>
+      <th class="num">Custo anterior</th><th class="num">Margem lucro</th>
+      <th class="num">Custo atual</th><th class="num">Margem praticada</th>
+      <th class="num">Sugestão</th><th class="num">Custo gerencial</th>
+      <th class="num">Preço on-line</th><th class="num">Preço off-line</th>
+    </tr></thead>
+    <tbody>${linhasHtml}</tbody>
+    <tfoot><tr><td colspan="10">Custo atual total</td>
+      <td class="num">${moeda(totalCusto)}</td>
+      <td colspan="5"></td></tr></tfoot>
+  </table>
+  <div class="rodape">Gerado pelo sistema Análise de Preço de Venda em ${
+    new Date().toLocaleString('pt-BR')}.</div>
+  <script>window.onload = function () { window.print(); };<\/script>
+</body></html>`;
+
+      const janela = window.open('', '_blank');
+      if (!janela) { ui.toast('Libere pop-ups para imprimir.', 'erro'); return; }
+      janela.document.write(html);
+      janela.document.close();
+    } finally {
+      ocupado = false;
+    }
+  });
+
+  // ---------------------------------------------------------------- excel
+  raiz.querySelector('#exportar')?.addEventListener('click', async () => {
+    if (ocupado) return;
+    ocupado = true;
+
+    try {
+      const lista = filtradas();
+      if (!lista.length) { ui.toast('Nada para exportar.', 'erro'); return; }
+
+      const dados = [['DATA', 'LOJA', 'CÓD. FORNEC.', 'DESCRIÇÃO FORNECEDOR',
+        'Nº NF', 'SÉRIE NF', 'SKU', 'DESCRIÇÃO', 'CUSTO ANTERIOR',
+        'MARGEM LUCRO (%)', 'CUSTO ATUAL', '% MARGEM PRATICADA',
+        'SUGESTÃO DE PREÇO', 'CUSTO GERENCIAL', 'PREÇO ON-LINE', 'PREÇO OFF-LINE']];
+
+      for (const l of lista) {
+        dados.push([
+          dataBR(l.data), l.loja || '', l.cod_fornecedor || '', l.fornecedor || '',
+          l.numero_nf || '', l.serie_nf || '', l.sku || '', l.descricao || '',
+          Number(l.custo_anterior) || 0, Number(l.margem_lucro) || 0,
+          Number(l.custo_atual) || 0, Number(l.margem_praticada) || 0,
+          Number(l.sugestao_preco) || 0, Number(l.custo_gerencial) || 0,
+          Number(l.preco_online) || 0, Number(l.preco_offline) || 0,
+        ]);
+      }
+
+      const XLSX = await import('https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs');
+      const planilha = XLSX.utils.aoa_to_sheet(dados);
+      planilha['!cols'] = [{ wch: 11 }, { wch: 26 }, { wch: 13 }, { wch: 30 },
+        { wch: 10 }, { wch: 8 }, { wch: 10 }, { wch: 40 }, { wch: 14 },
+        { wch: 13 }, { wch: 13 }, { wch: 15 }, { wch: 16 }, { wch: 15 },
+        { wch: 13 }, { wch: 13 }];
+
+      const livro = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(livro, planilha, 'Análise de preço');
+
+      const bytes = XLSX.write(livro, { bookType: 'xlsx', type: 'array' });
+      const blob = new Blob([bytes], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `analise-preco-${new Date().toISOString().slice(0, 10)}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+
+      ui.toast(`${lista.length} linha(s) exportada(s).`);
+    } catch (erro) {
+      ui.toast(erro.message, 'erro');
+    } finally {
+      ocupado = false;
+    }
+  });
+
+  // ---------------------------------------------------------------- filtros
+  let temporizador = null;
+  filtro.addEventListener('input', () => {
+    clearTimeout(temporizador);
+    temporizador = setTimeout(() => {
+      termo = filtro.value.trim();
+      desenhar();
+    }, 250);
+  });
+
+  selLoja.addEventListener('change', () => { lojaFiltro = selLoja.value; desenhar(); });
+  selPeriodo.addEventListener('change', () => { periodo = selPeriodo.value; desenhar(); });
+  selOrdenar.addEventListener('change', () => { ordenar = selOrdenar.value; desenhar(); });
+
+  await carregar();
+}
+
+// ------------------------------------------------------------------ arquivo
+async function lerArquivo(arquivo) {
+  const nome = arquivo.name.toLowerCase();
+
+  if (nome.endsWith('.xlsx') || nome.endsWith('.xls')) {
+    const XLSX = await import('https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs');
+    const buffer = await arquivo.arrayBuffer();
+    const livro = XLSX.read(buffer, { type: 'array' });
+    const planilha = livro.Sheets[livro.SheetNames[0]];
+    return XLSX.utils.sheet_to_json(planilha, { header: 1, blankrows: false, raw: false });
+  }
+
+  const texto = await arquivo.text();
+  return texto.split(/\r?\n/).filter((l) => l.trim()).map((linha) => {
+    if (linha.includes('\t')) return linha.split('\t');
+    if (linha.includes(';')) return linha.split(';');
+    return linha.split(',');
+  });
+}
