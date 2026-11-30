@@ -1,6 +1,6 @@
 // Análise de Alteração de Preço de Venda.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261129j';
-import * as ui from '../ui.js?v=20261129j';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261130a';
+import * as ui from '../ui.js?v=20261130a';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -180,9 +180,9 @@ export async function render(raiz, ctx) {
       if (variacao && !passaNaVariacao(l)) return false;
 
       if (!t) return true;
-      return `${l.sku || ''} ${l.descricao || ''} ${l.fornecedor || ''} `
-        + `${l.cod_fornecedor || ''} ${l.numero_nf || ''} ${l.serie_nf || ''}`
-        .toLowerCase().includes(t);
+      const campos = `${l.sku || ''} ${l.descricao || ''} ${l.fornecedor || ''} `
+        + `${l.cod_fornecedor || ''} ${l.numero_nf || ''} ${l.serie_nf || ''}`;
+      return campos.toLowerCase().includes(t);
     });
 
     if (ordenar === 'sku') {
