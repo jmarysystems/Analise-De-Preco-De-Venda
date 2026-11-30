@@ -48,6 +48,7 @@ sub{color:var(--mut);font-size:11px}
  <label>Empresa<select id="fe"><option value="0">Todas</option><option value="1">Empresa 1</option><option value="2">Empresa 2</option><option value="3">Empresa 3</option><option value="4">Empresa 4</option></select></label>
  <label>Margem baixa: distância da meta (p.p.)<input id="ft" type="number" value="15" min="1"></label>
  <label>Variação de custo a partir de (%)<input id="fc" type="number" value="5" min="1"></label>
+ <button id="pdf" type="button" style="align-self:end;padding:9px 16px;border:none;border-radius:8px;background:#1d4ed8;color:#fff;font-weight:600;cursor:pointer">Gerar PDF</button>
 </div>
 <nav id="tabs" role="tablist"></nav>
 <main id="view"></main>
@@ -179,4 +180,57 @@ function render(){S.T=+$('#ft').value||15;S.C=+$('#fc').value||5;const o=calc(),
 $('#tabs').onclick=e=>{const b=e.target.closest('button');if(b){S.tab=+b.dataset.i;render()}};
 ['#fd','#fe','#ft','#fc'].forEach(s=>$(s).oninput=render);
 render();
-</script></body></html>
+</script>
+<script>
+(function () {
+  function montar() {
+    const nomes = Object.keys(TABS);
+    const nav = document.getElementById('tabs');
+    const botoes = Array.from(nav.querySelectorAll('button'));
+    const ativoAntes = botoes.findIndex((b) => b.classList.contains('on') || b.getAttribute('aria-selected') === 'true');
+
+    const estilo = Array.from(document.querySelectorAll('style')).map((s) => s.textContent).join('\n');
+    const meta = (document.getElementById('meta') || {}).textContent || '';
+
+    let corpo = '';
+    botoes.forEach((botao, i) => {
+      botao.click();
+      const view = document.getElementById('view');
+      corpo += '<section class="pdf-secao"><h2 class="pdf-titulo">' + nomes[i] + '</h2>'
+        + view.innerHTML + '</section>';
+    });
+
+    if (ativoAntes >= 0) botoes[ativoAntes].click();
+
+    const janela = window.open('', '_blank');
+    if (!janela) { alert('Libere pop-ups para gerar o PDF.'); return; }
+
+    janela.document.write('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">'
+      + '<title>Relatório de Análise de Preços e Custos</title>'
+      + '<style>' + estilo + '</style>'
+      + '<style>'
+      + '@page{size:A4 landscape;margin:8mm}'
+      + 'body{background:#fff;padding:0}'
+      + 'header{padding:0 0 8px;border-bottom:2px solid #0f2744;margin-bottom:12px}'
+      + '.pdf-secao{page-break-before:always}'
+      + '.pdf-secao:first-of-type{page-break-before:auto}'
+      + '.pdf-titulo{font-size:15px;margin:0 0 8px;color:#0f2744;'
+      + 'border-bottom:1px solid #cbd5e1;padding-bottom:4px;text-transform:uppercase;letter-spacing:.5px}'
+      + '.bar,#tabs,.bar *{display:none!important}'
+      + '.card{break-inside:avoid;box-shadow:none;border:1px solid #d1d5db}'
+      + 'table{font-size:9px}'
+      + '</style></head><body>'
+      + '<header><h1>Relatório de Análise de Preços e Custos</h1>'
+      + '<p class="meta">' + meta + '</p></header>'
+      + corpo
+      + '<script>window.onload=function(){setTimeout(function(){window.print()},300)};<\/script>'
+      + '</body></html>');
+
+    janela.document.close();
+  }
+
+  const botao = document.getElementById('pdf');
+  if (botao) botao.addEventListener('click', montar);
+})();
+</script>
+</body></html>
