@@ -1,6 +1,6 @@
 // Análise de Alteração de Preço de Venda.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261129i';
-import * as ui from '../ui.js?v=20261129i';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261129j';
+import * as ui from '../ui.js?v=20261129j';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -246,7 +246,7 @@ export async function render(raiz, ctx) {
             const prejuizo = praticada < 0 ? atual - preco : 0;
 
             return `<tr>
-            <td>${ui.esc((l.loja || '—').replace(' - ', '<br>'))}</td>
+            <td>${ui.esc((l.loja || '—').replace(' - ', '|')).replace('|', '<br>')}</td>
             <td class="mono">${ui.esc(l.cod_fornecedor || '—')}</td>
             <td>${ui.esc(l.fornecedor || '—')}</td>
             <td class="mono">${ui.esc(l.numero_nf || '—')}</td>
