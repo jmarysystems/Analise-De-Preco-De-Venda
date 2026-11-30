@@ -471,3 +471,8 @@ input[type="checkbox"], input[type="radio"] { width: auto; }
 .tabela-relatorio .diag.ruim{color:#b3261e;font-weight:600}
 .tabela-relatorio .diag.alerta{color:#b45309}
 .tabela-relatorio .diag.ok{color:#15803d}
+
+/* cabeçalho fixo ao rolar a tabela */
+.tabela-rolagem{max-height:calc(100vh - 250px);overflow:auto}
+.tabela-relatorio thead th{position:sticky;top:0;z-index:2}
+.tabela-relatorio thead tr:first-child th{top:0}

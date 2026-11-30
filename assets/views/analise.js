@@ -1,6 +1,6 @@
 // Análise de Alteração de Preço de Venda.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261129g';
-import * as ui from '../ui.js?v=20261129g';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261129h';
+import * as ui from '../ui.js?v=20261129h';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -220,16 +220,16 @@ export async function render(raiz, ctx) {
             <th>Nº NF</th>
             <th>Série</th>
             <th>SKU</th>
-            <th>Descrição</th>
+            <th>Descrição do Produto</th>
             <th class="num">Custo<br>anterior</th>
             <th class="num">Custo<br>atual</th>
-            <th class="num">Variação (%)</th>
+            <th class="num">Variação<br>(%)</th>
             <th class="num">Margem<br>alvo</th>
             <th class="num">Margem<br>praticada</th>
-            <th class="num">Sugestão de preço</th>
+            <th class="num">Sugestão<br>de preço</th>
             <th class="num">Custo<br>gerencial</th>
-            <th class="num">Preço on-line</th>
-            <th class="num">Preço off-line</th>
+            <th class="num">Preço<br>on-line</th>
+            <th class="num">Preço<br>off-line</th>
             <th class="num">Diagnóstico</th>
             <th></th>
           </tr>
