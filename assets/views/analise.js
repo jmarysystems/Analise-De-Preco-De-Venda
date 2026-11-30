@@ -1,6 +1,6 @@
 // Análise de Alteração de Preço de Venda.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261130a';
-import * as ui from '../ui.js?v=20261130a';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261130b';
+import * as ui from '../ui.js?v=20261130b';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -108,6 +108,7 @@ export async function render(raiz, ctx) {
           <span class="sub" id="resumo"></span>
           ${podeEditar ? '<button type="button" class="botao-pequeno" id="adicionar">Adicionar linha</button>' : ''}
           ${podeEditar ? '<button type="button" class="botao-pequeno" id="importar">Importar lista</button>' : ''}
+          <button type="button" class="botao-pequeno" id="analise-completa">Análise Completa</button>
           <button type="button" class="botao-pequeno" id="imprimir">Imprimir</button>
           <button type="button" class="botao-pequeno" id="exportar">Exportar Excel</button>
         </div>
@@ -530,6 +531,71 @@ export async function render(raiz, ctx) {
       ui.toast(erro.message, 'erro');
     } finally {
       ev.target.value = '';
+    }
+  });
+
+  // -------------------------------------------------------- análise completa
+  raiz.querySelector('#analise-completa')?.addEventListener('click', async () => {
+    if (!dataFiltro) {
+      ui.toast('Selecione um dia no filtro Data para gerar a Análise Completa.', 'erro');
+      campoData.focus();
+      return;
+    }
+
+    if (ocupado) return;
+    ocupado = true;
+    const botao = raiz.querySelector('#analise-completa');
+    const textoOriginal = botao.textContent;
+    botao.disabled = true;
+    botao.textContent = 'Gerando…';
+
+    try {
+      const { data, error } = await sb.from('preco_analises')
+        .select('*').eq('data', dataFiltro);
+      if (error) throw new Error(error.message);
+      if (!data?.length) {
+        ui.toast('Nenhum movimento nesse dia.', 'erro');
+        return;
+      }
+
+      const resposta = await fetch(`assets/relatorio.html?v=${Date.now()}`);
+      const template = await resposta.text();
+
+      const dia = Number(dataFiltro.slice(8, 10));
+      const num = (x) => (x === null || x === undefined ? 0 : Number(x));
+
+      const linhas = data.map((l) => {
+        const empresa = Number((l.loja || '').match(/LOJA\s*(\d+)/i)?.[1] || 0);
+        const nota = `${l.numero_nf || ''}/${l.serie_nf || ''}`;
+        return `[${dia},${empresa},${JSON.stringify(String(l.sku || ''))},`
+          + `${JSON.stringify(l.descricao || '')},${JSON.stringify(l.fornecedor || '')},`
+          + `${JSON.stringify(nota)},${num(l.custo_anterior)},${num(l.margem_lucro)},`
+          + `${num(l.custo_atual)},${num(l.margem_praticada)},${num(l.sugestao_preco)},`
+          + `${num(l.custo_gerencial)},${num(l.preco_online)},${num(l.preco_offline)}]`;
+      });
+
+      const inicio = template.indexOf('const D=');
+      const fim = template.indexOf(']];', inicio) + 3;
+      if (inicio < 0 || fim < 3) throw new Error('Template do relatório inválido.');
+
+      let html = template.slice(0, inicio) + `const D=[${linhas.join(',')}];`
+        + template.slice(fim);
+
+      const br = dataFiltro.split('-');
+      const rotuloDia = `${br[2]}/${br[1]}/${br[0]}`;
+      html = html.replace(/<select id="fd">[\s\S]*?<\/select>/,
+        `<select id="fd"><option value="${dia}">${rotuloDia}</option></select>`);
+
+      const janela = window.open('', '_blank');
+      if (!janela) { ui.toast('Libere pop-ups para ver o relatório.', 'erro'); return; }
+      janela.document.write(html);
+      janela.document.close();
+    } catch (erro) {
+      ui.toast(erro.message, 'erro');
+    } finally {
+      ocupado = false;
+      botao.disabled = false;
+      botao.textContent = textoOriginal;
     }
   });
 
