@@ -1,6 +1,6 @@
 // Análise de Alteração de Preço de Venda.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261130b';
-import * as ui from '../ui.js?v=20261130b';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261130c';
+import * as ui from '../ui.js?v=20261130c';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -574,12 +574,36 @@ export async function render(raiz, ctx) {
           + `${num(l.custo_gerencial)},${num(l.preco_online)},${num(l.preco_offline)}]`;
       });
 
-      const inicio = template.indexOf('const D=');
-      const fim = template.indexOf(']];', inicio) + 3;
-      if (inicio < 0 || fim < 3) throw new Error('Template do relatório inválido.');
+      const inicioArray = template.indexOf('[', template.indexOf('const D='));
+      if (inicioArray < 0) throw new Error('Template do relatório inválido.');
 
-      let html = template.slice(0, inicio) + `const D=[${linhas.join(',')}];`
-        + template.slice(fim);
+      // percorre o array respeitando strings para achar o fechamento
+      let nivel = 0;
+      let emTexto = false;
+      let escape = false;
+      let fimArray = -1;
+
+      for (let i = inicioArray; i < template.length; i += 1) {
+        const ch = template[i];
+        if (emTexto) {
+          if (escape) escape = false;
+          else if (ch === '\\') escape = true;
+          else if (ch === '"') emTexto = false;
+          continue;
+        }
+        if (ch === '"') emTexto = true;
+        else if (ch === '[') nivel += 1;
+        else if (ch === ']') {
+          nivel -= 1;
+          if (nivel === 0) { fimArray = i; break; }
+        }
+      }
+
+      if (fimArray < 0) throw new Error('Template do relatório inválido.');
+
+      let html = template.slice(0, inicioArray)
+        + `[${linhas.join(',')}]`
+        + template.slice(fimArray + 1);
 
       const br = dataFiltro.split('-');
       const rotuloDia = `${br[2]}/${br[1]}/${br[0]}`;
