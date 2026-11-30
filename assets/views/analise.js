@@ -1,6 +1,6 @@
 // Análise de Alteração de Preço de Venda.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261129h';
-import * as ui from '../ui.js?v=20261129h';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261129i';
+import * as ui from '../ui.js?v=20261129i';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -215,6 +215,7 @@ export async function render(raiz, ctx) {
       <div class="tabela-rolagem"><table class="tabela-relatorio">
         <thead>
           <tr>
+            <th>Loja</th>
             <th>Cód.<br>Fornec.</th>
             <th>Descrição fornecedor</th>
             <th>Nº NF</th>
@@ -245,6 +246,7 @@ export async function render(raiz, ctx) {
             const prejuizo = praticada < 0 ? atual - preco : 0;
 
             return `<tr>
+            <td>${ui.esc((l.loja || '—').replace(' - ', '<br>'))}</td>
             <td class="mono">${ui.esc(l.cod_fornecedor || '—')}</td>
             <td>${ui.esc(l.fornecedor || '—')}</td>
             <td class="mono">${ui.esc(l.numero_nf || '—')}</td>
@@ -277,8 +279,8 @@ export async function render(raiz, ctx) {
           }).join('')}
         </tbody>
         <tfoot><tr>
-          <th colspan="6" class="num">Variação total de custo</th>
-          <th colspan="11" class="num">${moeda(variacaoCusto)}</th>
+          <th colspan="7" class="num">Variação total de custo</th>
+          <th colspan="10" class="num">${moeda(variacaoCusto)}</th>
         </tr></tfoot>
       </table></div>`;
 
