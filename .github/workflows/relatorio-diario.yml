@@ -1,0 +1,58 @@
+name: Relatório diário de análise de preços
+
+on:
+  schedule:
+    # 06:00 em America/Sao_Paulo (UTC-3) = 09:00 UTC
+    - cron: '0 9 * * *'
+  workflow_dispatch:
+    inputs:
+      data:
+        description: 'Data do movimento (AAAA-MM-DD). Vazio = dia anterior.'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  enviar-relatorio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Baixar o repositório
+        uses: actions/checkout@v4
+
+      - name: Preparar o Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Instalar dependências
+        run: npm install --no-audit --no-fund
+
+      - name: Gerar o PDF
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          DATA: ${{ github.event.inputs.data }}
+        run: node tools/relatorio/gerar_pdf.mjs
+
+      - name: Enviar por e-mail
+        env:
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+          MAIL_CC: ${{ secrets.MAIL_CC }}
+        run: node tools/relatorio/enviar_email.mjs
+
+      - name: Guardar o PDF como artefato (backup)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relatorio-precos
+          path: saida/*.pdf
+          if-no-files-found: ignore
+          retention-days: 7
