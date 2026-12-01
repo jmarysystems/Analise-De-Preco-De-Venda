@@ -488,3 +488,12 @@ input[type="checkbox"], input[type="radio"] { width: auto; }
 .tabela-relatorio .marcar.on{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
 .tabela-relatorio tbody tr.linha-marcada td{background:#b9e6f7}
 .tabela-relatorio tbody tr:hover td{background:#fdf3c4}
+
+/* abas do painel de filtros */
+.abas-filtro{display:flex;gap:6px;margin-bottom:14px;border-bottom:1px solid #e2e8f0;
+  padding-bottom:8px}
+.aba-filtro{border:none;background:#eef2f7;color:#334155;padding:7px 18px;
+  border-radius:8px;font:inherit;font-size:13px;cursor:pointer}
+.aba-filtro:hover{background:#e2e8f0}
+.aba-filtro.ativa{background:#1d4ed8;color:#fff;font-weight:600}
+.painel-filtro.oculto{display:none}

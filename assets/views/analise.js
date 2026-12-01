@@ -1,6 +1,6 @@
 // Análise de Alteração de Preço de Venda.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261201e';
-import * as ui from '../ui.js?v=20261201e';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261201f';
+import * as ui from '../ui.js?v=20261201f';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -65,20 +65,18 @@ export async function render(raiz, ctx) {
 
   raiz.innerHTML = `
     <div class="cartao" style="margin-bottom:16px">
-      <div class="grade grade-3" style="max-width:1200px">
+      <div class="abas-filtro" role="tablist">
+        <button type="button" class="aba-filtro ativa" data-aba="basicos"
+          role="tab" aria-selected="true">Dados Básicos</button>
+        <button type="button" class="aba-filtro" data-aba="complementos"
+          role="tab" aria-selected="false">Complementos</button>
+      </div>
+
+      <div class="grade grade-3 painel-filtro" id="aba-basicos" style="max-width:1200px">
         <label class="campo"><span>SKU</span>
           <input type="search" id="filtro-sku" placeholder="Ex.: 4943"></label>
         <label class="campo"><span>Descrição do produto</span>
           <input type="search" id="filtro-descricao" placeholder="Ex.: ARROZ"></label>
-        <label class="campo"><span>Fornecedor</span>
-          <input type="search" id="filtro-fornecedor" list="lista-fornecedores"
-                 placeholder="Código ou nome">
-          <datalist id="lista-fornecedores"></datalist></label>
-        <label class="campo"><span>Loja</span>
-          <select id="filtro-loja">
-            <option value="">Todas</option>
-            ${lojas.map((l) => `<option value="${ui.esc(l.nome)}">${ui.esc(l.nome)}</option>`).join('')}
-          </select></label>
         <label class="campo"><span>Variação</span>
           <select id="filtro-variacao">
             <option value="" selected>Todas</option>
@@ -95,14 +93,7 @@ export async function render(raiz, ctx) {
           </select></label>
         <label class="campo"><span>Data</span>
           <input type="date" id="filtro-data"></label>
-        <label class="campo"><span>Período</span>
-          <select id="filtro-periodo">
-            <option value="todos" selected>Todo o período</option>
-            <option value="30">Últimos 30 dias</option>
-            <option value="90">Últimos 90 dias</option>
-            <option value="mes">Mês atual</option>
-          </select></label>
-        <label class="campo"><span>Ordenar por</span>
+<label class="campo"><span>Ordenar por</span>
           <select id="ordenar">
             <option value="data" selected>Data (mais recente)</option>
             <option value="variacao">Variação (%) maior</option>
@@ -110,6 +101,27 @@ export async function render(raiz, ctx) {
             <option value="ordem_margem_maior">Margem Praticada (Maior)</option>
             <option value="sku">SKU</option>
           </select></label>
+      </div>
+
+      <div class="grade grade-3 painel-filtro oculto" id="aba-complementos"
+        style="max-width:1200px">
+        <label class="campo"><span>Fornecedor</span>
+          <input type="search" id="filtro-fornecedor" list="lista-fornecedores"
+                 placeholder="Código ou nome">
+          <datalist id="lista-fornecedores"></datalist></label>
+        <label class="campo"><span>Loja</span>
+          <select id="filtro-loja">
+            <option value="">Todas</option>
+            ${lojas.map((l) => `<option value="${ui.esc(l.nome)}">${ui.esc(l.nome)}</option>`).join('')}
+          </select></label>
+        <label class="campo"><span>Período</span>
+          <select id="filtro-periodo">
+            <option value="todos" selected>Todo o período</option>
+            <option value="30">Últimos 30 dias</option>
+            <option value="90">Últimos 90 dias</option>
+            <option value="mes">Mês atual</option>
+          </select></label>
+        
       </div>
     </div>
 
@@ -885,6 +897,20 @@ export async function render(raiz, ctx) {
       temporizador = setTimeout(() => { aplicar(campo.value); desenhar(); }, 250);
     });
   };
+
+  for (const aba of raiz.querySelectorAll('.aba-filtro')) {
+    aba.addEventListener('click', () => {
+      for (const b of raiz.querySelectorAll('.aba-filtro')) {
+        const ativa = b === aba;
+        b.classList.toggle('ativa', ativa);
+        b.setAttribute('aria-selected', String(ativa));
+      }
+      raiz.querySelector('#aba-basicos')
+        .classList.toggle('oculto', aba.dataset.aba !== 'basicos');
+      raiz.querySelector('#aba-complementos')
+        .classList.toggle('oculto', aba.dataset.aba !== 'complementos');
+    });
+  }
 
   aoDigitar(campoSku, (valor) => { skuFiltro = valor; });
   aoDigitar(campoDescricao, (valor) => { descricaoFiltro = valor; });
