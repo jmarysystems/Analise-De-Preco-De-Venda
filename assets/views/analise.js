@@ -1,6 +1,6 @@
 // Análise de Alteração de Preço de Venda.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261201f';
-import * as ui from '../ui.js?v=20261201f';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261201g';
+import * as ui from '../ui.js?v=20261201g';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -479,7 +479,15 @@ export async function render(raiz, ctx) {
           if (error) throw new Error(error.message);
 
           linha.marcado = novoValor;
-          desenhar();
+
+          // atualiza só a linha, sem redesenhar a tabela (não volta ao topo)
+          const tr = b.closest('tr');
+          if (tr) tr.classList.toggle('linha-marcada', novoValor);
+
+          b.classList.toggle('on', novoValor);
+          b.textContent = novoValor ? '−' : '+';
+          b.title = novoValor ? 'Desmarcar linha' : 'Marcar linha em azul';
+          b.disabled = false;
         } catch (erro) {
           ui.toast(erro.message, 'erro');
           b.disabled = false;
