@@ -185,11 +185,11 @@ render();
 (function () {
   const CDN_CANVAS = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
   const CDN_JSPDF = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+  const MARGEM_MM = 10;
 
   function carregar(src) {
     return new Promise((ok, erro) => {
-      const achado = Array.from(document.scripts).find((s) => s.src === src);
-      if (achado) { ok(); return; }
+      if (Array.from(document.scripts).some((s) => s.src === src)) { ok(); return; }
       const s = document.createElement('script');
       s.src = src;
       s.onload = () => ok();
@@ -202,26 +202,18 @@ render();
     const nomes = Object.keys(TABS);
     const antes = S.tab;
     const secoes = [];
-
     for (let i = 0; i < nomes.length; i += 1) {
       S.tab = i;
       render();
       secoes.push({ nome: nomes[i], html: document.getElementById('view').innerHTML });
     }
-
     S.tab = antes;
     render();
     return secoes;
   }
 
-  function metaTexto() {
-    const el = document.getElementById('meta');
-    return el ? el.textContent : '';
-  }
-
   function estilos() {
-    return Array.from(document.querySelectorAll('style'))
-      .map((s) => s.textContent).join('\n');
+    return Array.from(document.querySelectorAll('style')).map((s) => s.textContent).join('\n');
   }
 
   async function gerarPDF() {
@@ -235,13 +227,21 @@ render();
       await carregar(CDN_JSPDF);
 
       const secoes = coletarSecoes();
-      const meta = metaTexto();
+      const meta = (document.getElementById('meta') || {}).textContent || '';
 
-      // área de renderização (fora da tela, mas com layout normal)
       const area = document.createElement('div');
-      area.style.cssText = 'position:fixed;left:-10000px;top:0;width:1100px;background:#fff;'
-        + 'padding:16px;font-family:inherit';
+      area.style.cssText = 'position:fixed;left:-12000px;top:0;width:1180px;'
+        + 'background:#ffffff;padding:26px 30px;font-family:"Segoe UI",Arial,sans-serif;'
+        + 'font-size:13px;line-height:1.5';
       area.innerHTML = '<style>' + estilos() + '</style>'
+        + '<style>'
+        + '.pdf-bloco{margin-bottom:26px}'
+        + '.pdf-titulo{font-size:22px;color:#0f2744;margin:0 0 10px;'
+        + 'padding-bottom:8px;border-bottom:3px solid #1d4ed8}'
+        + '.pdf-bloco h2{font-size:15px}'
+        + '.pdf-bloco table{font-size:11px}'
+        + '.pdf-bloco .card{box-shadow:none;border:1px solid #dbe3ee}'
+        + '</style>'
         + secoes.map((s) => '<section class="pdf-bloco">'
           + '<h2 class="pdf-titulo">' + s.nome + '</h2>' + s.html + '</section>').join('');
       document.body.appendChild(area);
@@ -251,58 +251,79 @@ render();
       const larguraPagina = pdf.internal.pageSize.getWidth();
       const alturaPagina = pdf.internal.pageSize.getHeight();
 
-      let paginaAtual = 0;
+      const larguraImagem = larguraPagina - MARGEM_MM * 2;
+      const alturaUtil = alturaPagina - MARGEM_MM * 2;
+      let pagina = 0;
 
-      for (const bloco of Array.from(area.querySelectorAll('.pdf-bloco'))) {
+      const blocos = Array.from(area.querySelectorAll('.pdf-bloco'));
+
+      for (const bloco of blocos) {
         // eslint-disable-next-line no-await-in-loop
         const canvas = await html2canvas(bloco, {
           scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false,
         });
 
-        const alturaMm = (canvas.height * larguraPagina) / canvas.width;
-        const alturaCorte = Math.floor((alturaPagina * canvas.width) / larguraPagina);
+        const caixa = bloco.getBoundingClientRect();
+        const escala = canvas.height / Math.max(1, caixa.height);
+        const pxPorMm = canvas.width / larguraImagem;
+        const alturaMaxima = alturaUtil * pxPorMm;
 
-        Canvas: {
-          let y = 0;
-          let primeiro = true;
+        // pontos de corte nas bordas das linhas/tabelas/cards (nunca no meio)
+        const cortes = new Set([0, canvas.height]);
+        bloco.querySelectorAll('tr, .card, .kpi, h2, h3, p, table').forEach((el) => {
+          const r = el.getBoundingClientRect();
+          const topo = Math.round((r.top - caixa.top) * escala);
+          if (topo > 4 && topo < canvas.height - 4) cortes.add(topo);
+        });
 
-          do {
-            const fatia = document.createElement('canvas');
-            fatia.width = canvas.width;
-            fatia.height = Math.min(alturaCorte, canvas.height - y);
-            const ctx = fatia.getContext('2d');
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(0, 0, fatia.width, fatia.height);
-            ctx.drawImage(canvas, 0, y, fatia.width, fatia.height, 0, 0,
-              fatia.width, fatia.height);
+        const ordenados = Array.from(cortes).sort((a, b) => a - b);
+        const fatias = [];
+        let inicio = 0;
 
-            if (paginaAtual > 0) pdf.addPage();
-            paginaAtual += 1;
+        for (const ponto of ordenados) {
+          if (ponto - inicio >= alturaMaxima) {
+            fatias.push([inicio, ponto]);
+            inicio = ponto;
+          }
+        }
+        fatias.push([inicio, canvas.height]);
 
-            const alturaFatiaMm = (fatia.height * larguraPagina) / fatia.width;
-            pdf.addImage(fatia.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0,
-              larguraPagina, Math.min(alturaFatiaMm, alturaPagina));
+        let primeiro = true;
 
-            if (primeiro) {
-              const titulo = bloco.querySelector('.pdf-titulo');
-              pdf.outline.add(null, titulo ? titulo.textContent : 'Seção',
-                { pageNumber: paginaAtual });
-              primeiro = false;
-            }
+        for (const [y0, y1] of fatias) {
+          const altura = y1 - y0;
+          if (altura < 8) continue;   // evita páginas vazias
 
-            y += alturaCorte;
-          } while (y < canvas.height);
+          const fatia = document.createElement('canvas');
+          fatia.width = canvas.width;
+          fatia.height = Math.ceil(altura);
+          const ctx = fatia.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, fatia.width, fatia.height);
+          ctx.drawImage(canvas, 0, y0, canvas.width, altura, 0, 0, canvas.width, altura);
+
+          if (pagina > 0) pdf.addPage();
+          pagina += 1;
+
+          const alturaMm = Math.min(altura / pxPorMm, alturaUtil);
+          pdf.addImage(fatia.toDataURL('image/jpeg', 0.92), 'JPEG',
+            MARGEM_MM, MARGEM_MM, larguraImagem, alturaMm);
+
+          if (primeiro) {
+            pdf.outline.add(null, bloco.querySelector('.pdf-titulo').textContent,
+              { pageNumber: pagina });
+            primeiro = false;
+          }
         }
       }
 
       area.remove();
 
-      const dados = meta.match(/(\d{2}\/\d{2}\/\d{4})/);
-      const sufixo = dados ? dados[1].replace(/\//g, '-') : 'relatorio';
-      pdf.save('analise-precos-' + sufixo + '.pdf');
+      const achado = meta.match(/(\d{2}\/\d{2}\/\d{4})/);
+      pdf.save('analise-precos-' + (achado ? achado[1].replace(/\//g, '-') : 'relatorio') + '.pdf');
     } catch (erro) {
       alert('Não foi possível gerar o PDF: ' + erro.message
-        + '\n\nUse Ctrl+P para imprimir/salvar como PDF.');
+        + '\n\nUse Ctrl+P para imprimir ou salvar como PDF.');
     } finally {
       botao.disabled = false;
       botao.textContent = rotulo;
