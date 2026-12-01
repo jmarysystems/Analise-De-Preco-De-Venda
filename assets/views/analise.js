@@ -1,6 +1,6 @@
 // Análise de Alteração de Preço de Venda.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261201d';
-import * as ui from '../ui.js?v=20261201d';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261201e';
+import * as ui from '../ui.js?v=20261201e';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -53,7 +53,9 @@ export async function render(raiz, ctx) {
   const lojas = await listar('arm_lojas', { ordem: 'nome' });
 
   let linhas = [];
-  let termo = '';
+  let skuFiltro = '';
+  let descricaoFiltro = '';
+  let fornecedorFiltro = '';
   let lojaFiltro = '';
   let periodo = 'todos';   // todos | 30 | 90 | mes
   let dataFiltro = '';     // aaaa-mm-dd
@@ -64,9 +66,14 @@ export async function render(raiz, ctx) {
   raiz.innerHTML = `
     <div class="cartao" style="margin-bottom:16px">
       <div class="grade grade-3" style="max-width:1200px">
-        <label class="campo"><span>Filtrar</span>
-          <input type="search" id="filtro"
-                 placeholder="SKU, descrição, fornecedor ou NF"></label>
+        <label class="campo"><span>SKU</span>
+          <input type="search" id="filtro-sku" placeholder="Ex.: 4943"></label>
+        <label class="campo"><span>Descrição do produto</span>
+          <input type="search" id="filtro-descricao" placeholder="Ex.: ARROZ"></label>
+        <label class="campo"><span>Fornecedor</span>
+          <input type="search" id="filtro-fornecedor" list="lista-fornecedores"
+                 placeholder="Código ou nome">
+          <datalist id="lista-fornecedores"></datalist></label>
         <label class="campo"><span>Loja</span>
           <select id="filtro-loja">
             <option value="">Todas</option>
@@ -125,7 +132,10 @@ export async function render(raiz, ctx) {
 
   const alvo = raiz.querySelector('#tabela');
   const resumo = raiz.querySelector('#resumo');
-  const filtro = raiz.querySelector('#filtro');
+  const campoSku = raiz.querySelector('#filtro-sku');
+  const campoDescricao = raiz.querySelector('#filtro-descricao');
+  const campoFornecedor = raiz.querySelector('#filtro-fornecedor');
+  const listaFornecedores = raiz.querySelector('#lista-fornecedores');
   const selLoja = raiz.querySelector('#filtro-loja');
   const selPeriodo = raiz.querySelector('#filtro-periodo');
   const campoData = raiz.querySelector('#filtro-data');
@@ -141,7 +151,30 @@ export async function render(raiz, ctx) {
 
     if (error) throw new Error(error.message);
     linhas = data || [];
+    preencherFornecedores();
     desenhar();
+  }
+
+  function preencherFornecedores() {
+    if (!listaFornecedores) return;
+
+    const mapa = new Map();
+    for (const l of linhas) {
+      const codigo = (l.cod_fornecedor || '').trim();
+      const nome = (l.fornecedor || '').trim();
+      if (!codigo && !nome) continue;
+      const chave = codigo || nome;
+      if (!mapa.has(chave)) {
+        mapa.set(chave, codigo && nome ? `${codigo} - ${nome}` : (nome || codigo));
+      }
+    }
+
+    const opcoes = Array.from(mapa.values())
+      .sort((a, b) => a.localeCompare(b, 'pt-BR'))
+      .map((texto) => `<option value="${ui.esc(texto)}"></option>`)
+      .join('');
+
+    listaFornecedores.innerHTML = opcoes;
   }
 
   function limitePeriodo() {
@@ -173,7 +206,9 @@ export async function render(raiz, ctx) {
   }
 
   function filtradas() {
-    const t = termo.toLowerCase();
+    const skuTexto = skuFiltro.trim().toLowerCase();
+    const descTexto = descricaoFiltro.trim().toLowerCase();
+    const fornTexto = fornecedorFiltro.trim().toLowerCase();
     const limite = limitePeriodo();
 
     const lista = linhas.filter((l) => {
@@ -188,10 +223,20 @@ export async function render(raiz, ctx) {
 
       if (variacao && !passaNaVariacao(l)) return false;
 
-      if (!t) return true;
-      const campos = `${l.sku || ''} ${l.descricao || ''} ${l.fornecedor || ''} `
-        + `${l.cod_fornecedor || ''} ${l.numero_nf || ''} ${l.serie_nf || ''}`;
-      return campos.toLowerCase().includes(t);
+      if (skuTexto && !String(l.sku || '').toLowerCase().includes(skuTexto)) return false;
+
+      if (descTexto
+        && !String(l.descricao || '').toLowerCase().includes(descTexto)) return false;
+
+      if (fornTexto) {
+        const codigo = String(l.cod_fornecedor || '').toLowerCase();
+        const nome = String(l.fornecedor || '').toLowerCase();
+        const combina = codigo.includes(fornTexto) || nome.includes(fornTexto)
+          || `${codigo} - ${nome}`.includes(fornTexto);
+        if (!combina) return false;
+      }
+
+      return true;
     });
 
     if (ordenar === 'sku') {
@@ -224,6 +269,14 @@ export async function render(raiz, ctx) {
       alvo.innerHTML = ui.vazio('Nenhum registro. Use "Adicionar linha" ou "Importar lista".');
       return;
     }
+
+    const partesFiltro = [
+      skuFiltro ? `SKU “${skuFiltro}”` : '',
+      descricaoFiltro ? `descrição “${descricaoFiltro}”` : '',
+      fornecedorFiltro ? `fornecedor “${fornecedorFiltro}”` : '',
+    ].filter(Boolean);
+
+    const resumoFiltros = partesFiltro.length ? ` · filtro: ${partesFiltro.join(' · ')}` : '';
 
     const variacaoCusto = lista.reduce((s, l) => s + (
       (Number(l.custo_atual) || 0) - (Number(l.custo_anterior) || 0)), 0);
@@ -732,7 +785,7 @@ export async function render(raiz, ctx) {
   <div class="topo">
     <div><h1>Análise de Alteração de Preço de Venda</h1>
       <div class="sub">${lista.length} linha(s)${lojaFiltro ? ` · ${lojaFiltro}` : ''}${
-        termo ? ` · filtro: “${termo}”` : ''} · ${abaixo} abaixo da margem cadastrada</div></div>
+        resumoFiltros} · ${abaixo} abaixo da margem cadastrada</div></div>
     <div class="sub" style="text-align:right">Emissão: ${
       new Date().toLocaleDateString('pt-BR')}</div>
   </div>
@@ -826,13 +879,16 @@ export async function render(raiz, ctx) {
 
   // ---------------------------------------------------------------- filtros
   let temporizador = null;
-  filtro.addEventListener('input', () => {
-    clearTimeout(temporizador);
-    temporizador = setTimeout(() => {
-      termo = filtro.value.trim();
-      desenhar();
-    }, 250);
-  });
+  const aoDigitar = (campo, aplicar) => {
+    campo.addEventListener('input', () => {
+      clearTimeout(temporizador);
+      temporizador = setTimeout(() => { aplicar(campo.value); desenhar(); }, 250);
+    });
+  };
+
+  aoDigitar(campoSku, (valor) => { skuFiltro = valor; });
+  aoDigitar(campoDescricao, (valor) => { descricaoFiltro = valor; });
+  aoDigitar(campoFornecedor, (valor) => { fornecedorFiltro = valor; });
 
   selLoja.addEventListener('change', () => { lojaFiltro = selLoja.value; desenhar(); });
   campoData.addEventListener('change', () => { dataFiltro = campoData.value; desenhar(); });
