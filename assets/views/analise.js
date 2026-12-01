@@ -1,6 +1,6 @@
 // Análise de Alteração de Preço de Venda.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261201b';
-import * as ui from '../ui.js?v=20261201b';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261201c';
+import * as ui from '../ui.js?v=20261201c';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -99,6 +99,8 @@ export async function render(raiz, ctx) {
           <select id="ordenar">
             <option value="data" selected>Data (mais recente)</option>
             <option value="variacao">Variação (%) maior</option>
+            <option value="ordem_margem_menor">Margem Praticada (Menor)</option>
+            <option value="ordem_margem_maior">Margem Praticada (Maior)</option>
             <option value="sku">SKU</option>
           </select></label>
       </div>
@@ -194,6 +196,14 @@ export async function render(raiz, ctx) {
 
     if (ordenar === 'sku') {
       return lista.sort((a, b) => String(a.sku).localeCompare(String(b.sku)));
+    }
+    if (ordenar === 'ordem_margem_menor') {
+      return lista.sort((a, b) => (Number(a.margem_praticada) || 0)
+        - (Number(b.margem_praticada) || 0));
+    }
+    if (ordenar === 'ordem_margem_maior') {
+      return lista.sort((a, b) => (Number(b.margem_praticada) || 0)
+        - (Number(a.margem_praticada) || 0));
     }
     if (ordenar === 'variacao') {
       const variacaoDe = (l) => {
