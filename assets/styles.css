@@ -476,3 +476,15 @@ input[type="checkbox"], input[type="radio"] { width: auto; }
 .tabela-rolagem{max-height:calc(100vh - 250px);overflow:auto}
 .tabela-relatorio thead th{position:sticky;top:0;z-index:2}
 .tabela-relatorio thead tr:first-child th{top:0}
+
+/* coluna de marcação (linha azul persistente) */
+.tabela-relatorio th.col-marcar,
+.tabela-relatorio td.col-marcar{width:26px;min-width:26px;max-width:26px;padding:2px 3px;
+  text-align:center;user-select:none}
+.tabela-relatorio .marcar{width:20px;height:20px;line-height:1;border-radius:50%;
+  border:1px solid #94a3b8;background:#fff;color:#334155;font-size:13px;font-weight:700;
+  cursor:pointer;padding:0;display:inline-flex;align-items:center;justify-content:center}
+.tabela-relatorio .marcar:hover{border-color:#1d4ed8;color:#1d4ed8}
+.tabela-relatorio .marcar.on{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+.tabela-relatorio tbody tr.linha-marcada td{background:#b9e6f7}
+.tabela-relatorio tbody tr:hover td{background:#fdf3c4}

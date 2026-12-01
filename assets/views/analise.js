@@ -1,6 +1,6 @@
 // Análise de Alteração de Preço de Venda.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261130f';
-import * as ui from '../ui.js?v=20261130f';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261201a';
+import * as ui from '../ui.js?v=20261201a';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -216,6 +216,7 @@ export async function render(raiz, ctx) {
       <div class="tabela-rolagem"><table class="tabela-relatorio">
         <thead>
           <tr>
+            <th class="col-marcar"></th>
             <th>Loja</th>
             <th>Cód.<br>Fornec.</th>
             <th>Descrição fornecedor</th>
@@ -246,7 +247,13 @@ export async function render(raiz, ctx) {
             const preco = Number(l.preco_offline) || Number(l.preco_online) || 0;
             const prejuizo = praticada < 0 ? atual - preco : 0;
 
-            return `<tr>
+            return `<tr class="${l.marcado ? 'linha-marcada' : ''}">
+            <td class="col-marcar">${podeEditar
+              ? `<button type="button" class="marcar ${l.marcado ? 'on' : ''}"
+                   data-marcar="${ui.esc(l.id)}" title="${
+                     l.marcado ? 'Desmarcar linha' : 'Marcar linha em azul'}">${
+                     l.marcado ? '−' : '+'}</button>`
+              : ''}</td>
             <td>${ui.esc((l.loja || '—').replace(' - ', '|')).replace('|', '<br>')}</td>
             <td class="mono">${ui.esc(l.cod_fornecedor || '—')}</td>
             <td>${ui.esc(l.fornecedor || '—')}</td>
@@ -280,7 +287,7 @@ export async function render(raiz, ctx) {
           }).join('')}
         </tbody>
         <tfoot><tr>
-          <th colspan="7" class="num">Variação total de custo</th>
+          <th colspan="8" class="num">Variação total de custo</th>
           <th colspan="10" class="num">${moeda(variacaoCusto)}</th>
         </tr></tfoot>
       </table></div>`;
@@ -377,6 +384,28 @@ export async function render(raiz, ctx) {
   raiz.querySelector('#adicionar')?.addEventListener('click', () => abrirFormulario({}));
 
   function ligar() {
+    for (const b of alvo.querySelectorAll('[data-marcar]')) {
+      b.addEventListener('click', async () => {
+        const linha = linhas.find((x) => x.id === b.dataset.marcar);
+        if (!linha) return;
+
+        const novoValor = !linha.marcado;
+        b.disabled = true;
+
+        try {
+          const { error } = await sb.from('preco_analises')
+            .update({ marcado: novoValor }).eq('id', linha.id);
+          if (error) throw new Error(error.message);
+
+          linha.marcado = novoValor;
+          desenhar();
+        } catch (erro) {
+          ui.toast(erro.message, 'erro');
+          b.disabled = false;
+        }
+      });
+    }
+
     for (const b of alvo.querySelectorAll('[data-editar]')) {
       b.addEventListener('click', () => {
         const l = linhas.find((x) => x.id === b.dataset.editar);
