@@ -1,6 +1,6 @@
 // Análise de Alteração de Preço de Venda.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261201a';
-import * as ui from '../ui.js?v=20261201a';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261201b';
+import * as ui from '../ui.js?v=20261201b';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -80,6 +80,9 @@ export async function render(raiz, ctx) {
             <option value="prejuizo">Itens em Prejuízo Direto</option>
             <option value="margem_menor">Margem praticada menor que a cadastrada</option>
             <option value="margem_maior">Margem praticada maior que a cadastrada</option>
+            <option value="margem_abaixo_10">Margem praticada abaixo de 10%</option>
+            <option value="margem_10_20">Margem praticada abaixo de 20% &gt; 10%</option>
+            <option value="margem_20_30">Margem praticada abaixo de 30% &gt; 20%</option>
             <option value="margem_abaixo_30">Margem praticada abaixo de 30%</option>
             <option value="margem_acima_50">Margem praticada acima de 50%</option>
           </select></label>
@@ -159,6 +162,9 @@ export async function render(raiz, ctx) {
     if (variacao === 'custo_menor') return diferenca < 0;
     if (variacao === 'margem_menor') return praticada < cadastrada;
     if (variacao === 'margem_maior') return praticada > cadastrada;
+    if (variacao === 'margem_abaixo_10') return praticada < 10;
+    if (variacao === 'margem_10_20') return praticada >= 10 && praticada < 20;
+    if (variacao === 'margem_20_30') return praticada >= 20 && praticada < 30;
     if (variacao === 'margem_abaixo_30') return praticada < 30;
     if (variacao === 'margem_acima_50') return praticada > 50;
     return true;
