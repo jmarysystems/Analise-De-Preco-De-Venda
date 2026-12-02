@@ -1,6 +1,6 @@
 // Acesso a dados: Supabase Auth + REST + RPC.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
-import { SUPABASE_URL, SUPABASE_KEY, LOGIN_DOMAIN } from './config.js?v=20261201g';
+import { SUPABASE_URL, SUPABASE_KEY, LOGIN_DOMAIN } from './config.js?v=20261202a';
 
 export const sb = createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
