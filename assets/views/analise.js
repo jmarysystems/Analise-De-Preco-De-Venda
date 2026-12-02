@@ -1,6 +1,6 @@
 // Análise de Alteração de Preço de Venda.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261202c';
-import * as ui from '../ui.js?v=20261202c';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261202d';
+import * as ui from '../ui.js?v=20261202d';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -99,6 +99,7 @@ export async function render(raiz, ctx) {
 <label class="campo"><span>Ordenar por</span>
           <select id="ordenar">
             <option value="data" selected>Data (mais recente)</option>
+            <option value="diferenca">Difere. At-Ant. (maior)</option>
             <option value="variacao">Variação (%) maior</option>
             <option value="ordem_margem_menor">Margem Praticada (Menor)</option>
             <option value="ordem_margem_maior">Margem Praticada (Maior)</option>
@@ -267,6 +268,11 @@ export async function render(raiz, ctx) {
     if (ordenar === 'ordem_margem_maior') {
       return lista.sort((a, b) => (Number(b.margem_praticada) || 0)
         - (Number(a.margem_praticada) || 0));
+    }
+    if (ordenar === 'diferenca') {
+      const diferencaDe = (l) => (Number(l.custo_atual) || 0)
+        - (Number(l.custo_anterior) || 0);
+      return lista.sort((a, b) => diferencaDe(b) - diferencaDe(a));
     }
     if (ordenar === 'variacao') {
       const variacaoDe = (l) => {
