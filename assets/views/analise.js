@@ -1,6 +1,6 @@
 // Análise de Alteração de Preço de Venda.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261202d';
-import * as ui from '../ui.js?v=20261202d';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261202e';
+import * as ui from '../ui.js?v=20261202e';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -311,8 +311,6 @@ export async function render(raiz, ctx) {
           <tr>
             <th class="col-marcar"></th>
             <th>Loja</th>
-            <th class="estreita col-cod">Cód.<br>Fornec.</th>
-            <th>Descrição fornecedor</th>
             <th class="estreita col-nf">Nº NF</th>
             <th>Série</th>
             <th>SKU</th>
@@ -328,6 +326,8 @@ export async function render(raiz, ctx) {
                         <th class="num">Preço<br>on-line</th>
             <th class="num">Preço<br>off-line</th>
             <th class="num">Diagnóstico</th>
+            <th class="estreita col-cod">Cód.<br>Fornec.</th>
+            <th>Descrição fornecedor</th>
             <th></th>
           </tr>
         </thead>
@@ -349,8 +349,6 @@ export async function render(raiz, ctx) {
                      l.marcado ? '−' : '+'}</button>`
               : ''}</td>
             <td>${ui.esc((l.loja || '—').replace(' - ', '|')).replace('|', '<br>')}</td>
-            <td class="mono estreita col-cod">${ui.esc(l.cod_fornecedor || '—')}</td>
-            <td>${ui.esc(l.fornecedor || '—')}</td>
             <td class="mono estreita col-nf">${ui.esc(l.numero_nf || '—')}</td>
             <td class="mono">${ui.esc(l.serie_nf || '—')}</td>
             <td class="mono">${ui.esc(l.sku || '')}</td>
@@ -381,6 +379,8 @@ export async function render(raiz, ctx) {
               : praticada < alvo
                 ? '<span class="diag alerta">Abaixo da margem alvo</span>'
                 : '<span class="diag ok">Margem adequada</span>'}</td>
+            <td class="mono estreita col-cod">${ui.esc(l.cod_fornecedor || '—')}</td>
+            <td>${ui.esc(l.fornecedor || '—')}</td>
             <td class="acoes">${podeEditar
               ? `<button type="button" class="botao-pequeno" data-editar="${ui.esc(l.id)}">Editar</button>
                  ${podeExcluir ? `<button type="button" class="botao-pequeno botao-perigo"
