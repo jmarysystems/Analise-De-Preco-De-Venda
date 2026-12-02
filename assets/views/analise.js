@@ -1,6 +1,6 @@
 // Análise de Alteração de Preço de Venda.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261202b';
-import * as ui from '../ui.js?v=20261202b';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261202c';
+import * as ui from '../ui.js?v=20261202c';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -305,19 +305,19 @@ export async function render(raiz, ctx) {
           <tr>
             <th class="col-marcar"></th>
             <th>Loja</th>
-            <th>Cód.<br>Fornec.</th>
+            <th class="estreita col-cod">Cód.<br>Fornec.</th>
             <th>Descrição fornecedor</th>
-            <th>Nº NF</th>
+            <th class="estreita col-nf">Nº NF</th>
             <th>Série</th>
             <th>SKU</th>
             <th>Descrição do Produto</th>
             <th class="num">Custo<br>gerencial</th>
             <th class="num">Custo<br>anterior</th>
             <th class="num">Custo<br>atual</th>
-            <th class="num">Difere.<br>At-Ant.</th>
-            <th class="num">Variação<br>(%)</th>
-            <th class="num">Margem<br>alvo</th>
-            <th class="num">Margem<br>praticada</th>
+            <th class="num estreita col-dif">Difere.<br>At-Ant.</th>
+            <th class="num estreita col-var">Variação<br>(%)</th>
+            <th class="num estreita col-margem">Margem<br>alvo</th>
+            <th class="num estreita col-margem">Margem<br>praticada</th>
             <th class="num">Sugestão<br>de preço</th>
                         <th class="num">Preço<br>on-line</th>
             <th class="num">Preço<br>off-line</th>
@@ -343,16 +343,16 @@ export async function render(raiz, ctx) {
                      l.marcado ? '−' : '+'}</button>`
               : ''}</td>
             <td>${ui.esc((l.loja || '—').replace(' - ', '|')).replace('|', '<br>')}</td>
-            <td class="mono">${ui.esc(l.cod_fornecedor || '—')}</td>
+            <td class="mono estreita col-cod">${ui.esc(l.cod_fornecedor || '—')}</td>
             <td>${ui.esc(l.fornecedor || '—')}</td>
-            <td class="mono">${ui.esc(l.numero_nf || '—')}</td>
+            <td class="mono estreita col-nf">${ui.esc(l.numero_nf || '—')}</td>
             <td class="mono">${ui.esc(l.serie_nf || '—')}</td>
             <td class="mono">${ui.esc(l.sku || '')}</td>
             <td>${ui.esc(l.descricao || '')}</td>
             <td class="num">${l.custo_gerencial === null ? '—' : moeda(l.custo_gerencial)}</td>
             <td class="num">${l.custo_anterior === null ? '—' : moeda(l.custo_anterior)}</td>
             <td class="num forte">${l.custo_atual === null ? '—' : moeda(l.custo_atual)}</td>
-            <td class="num">${l.custo_anterior === null || l.custo_atual === null ? '—'
+            <td class="num estreita col-dif">${l.custo_anterior === null || l.custo_atual === null ? '—'
               : (() => {
                 const dif = atual - anterior;
                 if (!dif) return '<span class="variacao">R$ 0,00</span>';
@@ -360,12 +360,13 @@ export async function render(raiz, ctx) {
                 const sinal = dif > 0 ? '+' : '−';
                 return `<span class="variacao ${classe}">${sinal}${moeda(Math.abs(dif))}</span>`;
               })()}</td>
-            <td class="num">${variacaoPct === null ? '—'
+            <td class="num estreita col-var">${variacaoPct === null ? '—'
               : `<span class="variacao ${variacaoPct > 0 ? 'alta' : variacaoPct < 0 ? 'baixa' : ''}">${
                 variacaoPct > 0 ? '+' : ''}${
                 variacaoPct.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%</span>`}</td>
-            <td class="num">${pct(l.margem_lucro)}</td>
-            <td class="num ${praticada < alvo ? 'abaixo' : ''}">${pct(l.margem_praticada)}</td>
+            <td class="num estreita col-margem">${pct(l.margem_lucro)}</td>
+            <td class="num estreita col-margem ${praticada < alvo ? 'abaixo' : ''}">${
+              pct(l.margem_praticada)}</td>
             <td class="num">${l.sugestao_preco === null ? '—' : moeda(l.sugestao_preco)}</td>
             <td class="num">${l.preco_online === null ? '—' : moeda(l.preco_online)}</td>
             <td class="num">${l.preco_offline === null ? '—' : moeda(l.preco_offline)}</td>

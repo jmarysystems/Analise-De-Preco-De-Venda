@@ -497,3 +497,18 @@ input[type="checkbox"], input[type="radio"] { width: auto; }
 .aba-filtro:hover{background:#e2e8f0}
 .aba-filtro.ativa{background:#1d4ed8;color:#fff;font-weight:600}
 .painel-filtro.oculto{display:none}
+
+/* colunas compactas da análise de preço */
+.tabela-relatorio th.estreita,
+.tabela-relatorio td.estreita{padding-left:3px;padding-right:3px;white-space:nowrap}
+.tabela-relatorio th.col-cod,
+.tabela-relatorio td.col-cod{width:56px;max-width:60px}
+.tabela-relatorio th.col-nf,
+.tabela-relatorio td.col-nf{width:58px;max-width:62px}
+.tabela-relatorio th.col-dif,
+.tabela-relatorio td.col-dif{width:74px;max-width:80px;font-size:11px}
+.tabela-relatorio th.col-var,
+.tabela-relatorio td.col-var{width:62px;max-width:66px;font-size:11px}
+.tabela-relatorio th.col-margem,
+.tabela-relatorio td.col-margem{width:56px;max-width:60px;font-size:11px}
+.tabela-relatorio th.col-margem{font-size:9px}
