@@ -1,6 +1,6 @@
 // Análise de Alteração de Preço de Venda.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261202e';
-import * as ui from '../ui.js?v=20261202e';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261202f';
+import * as ui from '../ui.js?v=20261202f';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -315,6 +315,7 @@ export async function render(raiz, ctx) {
             <th>Série</th>
             <th>SKU</th>
             <th>Descrição do Produto</th>
+            <th class="num estreita col-dif">Sugestão<br>Diferença</th>
             <th class="num">Custo<br>gerencial</th>
             <th class="num">Custo<br>anterior</th>
             <th class="num">Custo<br>atual</th>
@@ -353,6 +354,8 @@ export async function render(raiz, ctx) {
             <td class="mono">${ui.esc(l.serie_nf || '—')}</td>
             <td class="mono">${ui.esc(l.sku || '')}</td>
             <td>${ui.esc(l.descricao || '')}</td>
+            <td class="num">${l.preco_online === null ? '—'
+              : moeda((Number(l.preco_online) || 0) + (atual - anterior))}</td>
             <td class="num">${l.custo_gerencial === null ? '—' : moeda(l.custo_gerencial)}</td>
             <td class="num">${l.custo_anterior === null ? '—' : moeda(l.custo_anterior)}</td>
             <td class="num forte">${l.custo_atual === null ? '—' : moeda(l.custo_atual)}</td>
@@ -391,7 +394,7 @@ export async function render(raiz, ctx) {
         </tbody>
         <tfoot><tr>
           <th colspan="8" class="num">Variação total de custo</th>
-          <th colspan="11" class="num">${moeda(variacaoCusto)}</th>
+          <th colspan="12" class="num">${moeda(variacaoCusto)}</th>
         </tr></tfoot>
       </table></div>`;
 
@@ -785,6 +788,9 @@ export async function render(raiz, ctx) {
         <td>${l.serie_nf || ''}</td>
         <td class="mono">${l.sku || ''}</td>
         <td>${l.descricao || ''}</td>
+        <td class="num">${l.preco_online === null ? ''
+          : moeda((Number(l.preco_online) || 0)
+            + ((Number(l.custo_atual) || 0) - (Number(l.custo_anterior) || 0)))}</td>
         <td class="num">${l.custo_gerencial === null ? '' : moeda(l.custo_gerencial)}</td>
         <td class="num">${l.custo_anterior === null ? '' : moeda(l.custo_anterior)}</td>
         <td class="num">${l.custo_atual === null ? '' : moeda(l.custo_atual)}</td>
@@ -837,6 +843,7 @@ export async function render(raiz, ctx) {
     <thead><tr>
       <th>Data</th><th>Loja</th><th>Cód. Forn.</th><th>Descrição fornecedor</th>
       <th>Nº NF</th><th>Série</th><th>SKU</th><th>Descrição</th>
+      <th class="num">Sugestão Diferença</th>
       <th class="num">Custo gerencial</th>
       <th class="num">Custo anterior</th><th class="num">Custo atual</th>
       <th class="num">Difere. At-Ant.</th>
@@ -874,7 +881,8 @@ export async function render(raiz, ctx) {
       if (!lista.length) { ui.toast('Nada para exportar.', 'erro'); return; }
 
       const dados = [['DATA', 'LOJA', 'CÓD. FORNEC.', 'DESCRIÇÃO FORNECEDOR',
-        'Nº NF', 'SÉRIE NF', 'SKU', 'DESCRIÇÃO', 'CUSTO GERENCIAL', 'CUSTO ANTERIOR',
+        'Nº NF', 'SÉRIE NF', 'SKU', 'DESCRIÇÃO', 'SUGESTÃO DIFERENÇA',
+        'CUSTO GERENCIAL', 'CUSTO ANTERIOR',
         'CUSTO ATUAL', 'DIFERE. AT-ANT.', 'VARIAÇÃO (%)', 'MARGEM ALVO (%)',
         '% MARGEM PRATICADA',
         'SUGESTÃO DE PREÇO', 'PREÇO ON-LINE', 'PREÇO OFF-LINE']];
@@ -887,6 +895,7 @@ export async function render(raiz, ctx) {
         dados.push([
           dataBR(l.data), l.loja || '', l.cod_fornecedor || '', l.fornecedor || '',
           l.numero_nf || '', l.serie_nf || '', l.sku || '', l.descricao || '',
+          Number(((Number(l.preco_online) || 0) + (atual - anterior)).toFixed(2)),
           Number(l.custo_gerencial) || 0, anterior, atual,
           Number((atual - anterior).toFixed(4)), Number(variacaoPct.toFixed(2)),
           Number(l.margem_lucro) || 0, Number(l.margem_praticada) || 0,
