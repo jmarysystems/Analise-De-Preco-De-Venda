@@ -1,6 +1,6 @@
 // Análise de Alteração de Preço de Venda.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261202f';
-import * as ui from '../ui.js?v=20261202f';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261203a';
+import * as ui from '../ui.js?v=20261203a';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -70,6 +70,8 @@ export async function render(raiz, ctx) {
           role="tab" aria-selected="true">Dados Básicos</button>
         <button type="button" class="aba-filtro" data-aba="complementos"
           role="tab" aria-selected="false">Complementos</button>
+        <button type="button" class="aba-filtro" data-aba="categorias"
+          role="tab" aria-selected="false">Categorias</button>
       </div>
 
       <div class="grade grade-3 painel-filtro" id="aba-basicos" style="max-width:1200px">
@@ -105,6 +107,13 @@ export async function render(raiz, ctx) {
             <option value="ordem_margem_maior">Margem Praticada (Maior)</option>
             <option value="sku">SKU</option>
           </select></label>
+      </div>
+
+      <div class="painel-filtro oculto" id="aba-categorias" style="max-width:1200px">
+        <div id="categoria-info" class="sub" style="padding:6px 2px">
+          Clique em uma linha da tabela para ver a categoria, a subcategoria
+          e a família do produto.
+        </div>
       </div>
 
       <div class="grade grade-3 painel-filtro oculto" id="aba-complementos"
@@ -342,7 +351,10 @@ export async function render(raiz, ctx) {
             const preco = Number(l.preco_offline) || Number(l.preco_online) || 0;
             const prejuizo = praticada < 0 ? atual - preco : 0;
 
-            return `<tr class="${l.marcado ? 'linha-marcada' : ''}">
+            return `<tr class="${l.marcado ? 'linha-marcada' : ''}"
+              data-produto="${ui.esc(l.produto_id || '')}"
+              data-sku="${ui.esc(l.sku || '')}"
+              data-descricao="${ui.esc(l.descricao || '')}">
             <td class="col-marcar">${podeEditar
               ? `<button type="button" class="marcar ${l.marcado ? 'on' : ''}"
                    data-marcar="${ui.esc(l.id)}" title="${
@@ -489,7 +501,75 @@ export async function render(raiz, ctx) {
 
   raiz.querySelector('#adicionar')?.addEventListener('click', () => abrirFormulario({}));
 
+  async function mostrarCategorias(tr) {
+    const alvoInfo = raiz.querySelector('#categoria-info');
+    if (!alvoInfo) return;
+
+    const produtoId = tr.dataset.produto;
+    const sku = tr.dataset.sku;
+    const descricao = tr.dataset.descricao || '';
+
+    alvoInfo.innerHTML = 'Consultando…';
+
+    try {
+      let produto = null;
+
+      if (produtoId) {
+        const { data } = await sb.from('produtos')
+          .select('id, sku, descricao, categoria_id, subcategoria_id, familia_id')
+          .eq('id', produtoId).maybeSingle();
+        produto = data;
+      }
+
+      if (!produto && sku) {
+        const { data } = await sb.from('produtos')
+          .select('id, sku, descricao, categoria_id, subcategoria_id, familia_id')
+          .eq('sku', sku).maybeSingle();
+        produto = data;
+      }
+
+      if (!produto) {
+        alvoInfo.innerHTML = `<b>${ui.esc(sku)}</b> — ${ui.esc(descricao)}<br>
+          <span style="color:#b45309">Produto não localizado no cadastro.</span>`;
+        return;
+      }
+
+      const nomes = async (tabela, id) => {
+        if (!id) return '—';
+        const { data } = await sb.from(tabela).select('descricao').eq('id', id).maybeSingle();
+        return data?.descricao || '—';
+      };
+
+      const [categoria, subcategoria, familia] = await Promise.all([
+        nomes('arm_categorias', produto.categoria_id),
+        nomes('arm_subcategorias', produto.subcategoria_id),
+        nomes('arm_familias', produto.familia_id),
+      ]);
+
+      alvoInfo.innerHTML = `
+        <div style="display:flex;flex-wrap:wrap;gap:26px;align-items:flex-start">
+          <div>
+            <div class="sub">Produto</div>
+            <b>${ui.esc(produto.sku)} — ${ui.esc(produto.descricao || descricao)}</b>
+          </div>
+          <div><div class="sub">Categoria</div><b>${ui.esc(categoria)}</b></div>
+          <div><div class="sub">Subcategoria</div><b>${ui.esc(subcategoria)}</b></div>
+          <div><div class="sub">Família</div><b>${ui.esc(familia)}</b></div>
+        </div>`;
+    } catch (erro) {
+      alvoInfo.innerHTML = `<span style="color:#b3261e">${ui.esc(erro.message)}</span>`;
+    }
+  }
+
   function ligar() {
+    for (const tr of alvo.querySelectorAll('tbody tr')) {
+      tr.style.cursor = 'pointer';
+      tr.addEventListener('click', (ev) => {
+        if (ev.target.closest('button')) return;
+        mostrarCategorias(tr);
+      });
+    }
+
     for (const b of alvo.querySelectorAll('[data-marcar]')) {
       b.addEventListener('click', async () => {
         const linha = linhas.find((x) => x.id === b.dataset.marcar);
@@ -953,6 +1033,8 @@ export async function render(raiz, ctx) {
         .classList.toggle('oculto', aba.dataset.aba !== 'basicos');
       raiz.querySelector('#aba-complementos')
         .classList.toggle('oculto', aba.dataset.aba !== 'complementos');
+      raiz.querySelector('#aba-categorias')
+        .classList.toggle('oculto', aba.dataset.aba !== 'categorias');
     });
   }
 
