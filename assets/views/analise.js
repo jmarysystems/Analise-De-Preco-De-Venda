@@ -1,6 +1,6 @@
 // Análise de Alteração de Preço de Venda.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261203d';
-import * as ui from '../ui.js?v=20261203d';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261203e';
+import * as ui from '../ui.js?v=20261203e';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -144,6 +144,7 @@ export async function render(raiz, ctx) {
             <option value="" selected>Todas</option>
             <option value="custo_maior">Custo atual maior que o anterior</option>
             <option value="custo_menor">Custo atual menor que o anterior</option>
+            <option value="custo_divergente">Custo atual != Na mesma Data</option>
             <option value="prejuizo">Itens em Prejuízo Direto</option>
             <option value="margem_menor">Margem praticada menor que a cadastrada</option>
             <option value="margem_maior">Margem praticada maior que a cadastrada</option>
@@ -236,6 +237,7 @@ export async function render(raiz, ctx) {
 
     if (error) throw new Error(error.message);
     linhas = data || [];
+    mapaDivergentes = null;
     preencherFornecedores();
     desenhar();
   }
@@ -272,6 +274,30 @@ export async function render(raiz, ctx) {
     return new Date(hoje.getTime() - dias * 86400000);
   }
 
+  let mapaDivergentes = null;
+
+  function chaveDataSku(l) {
+    return `${String(l.data || '').slice(0, 10)}|${l.sku}`;
+  }
+
+  function calcularDivergentes() {
+    if (mapaDivergentes) return mapaDivergentes;
+
+    const grupos = new Map();
+    for (const l of linhas) {
+      const chave = chaveDataSku(l);
+      if (!grupos.has(chave)) grupos.set(chave, new Set());
+      grupos.get(chave).add((Number(l.custo_atual) || 0).toFixed(2));
+    }
+
+    mapaDivergentes = new Set();
+    for (const [chave, custos] of grupos) {
+      if (custos.size > 1) mapaDivergentes.add(chave);
+    }
+
+    return mapaDivergentes;
+  }
+
   function passaNaVariacao(l) {
     const diferenca = (Number(l.custo_atual) || 0) - (Number(l.custo_anterior) || 0);
     const praticada = Number(l.margem_praticada) || 0;
@@ -280,6 +306,7 @@ export async function render(raiz, ctx) {
     if (variacao === 'prejuizo') return praticada < 0;
     if (variacao === 'custo_maior') return diferenca > 0;
     if (variacao === 'custo_menor') return diferenca < 0;
+    if (variacao === 'custo_divergente') return calcularDivergentes().has(chaveDataSku(l));
     if (variacao === 'margem_menor') return praticada < cadastrada;
     if (variacao === 'margem_maior') return praticada > cadastrada;
     if (variacao === 'margem_abaixo_10') return praticada < 10;
