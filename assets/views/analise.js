@@ -1,6 +1,6 @@
 // Análise de Alteração de Preço de Venda.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261203c';
-import * as ui from '../ui.js?v=20261203c';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261203d';
+import * as ui from '../ui.js?v=20261203d';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -33,22 +33,31 @@ function sugestaoDiferenca(linha, anterior, atual) {
   const online = Number(linha.preco_online) || 0;
   const diferenca = atual - anterior;
 
+  const finalizar = (resultado) => {
+    // regra final: valor igual ao preço on-line → verde-claro e zero
+    if (online > 0
+      && Number(resultado.valor.toFixed(2)) === Number(online.toFixed(2))) {
+      return { valor: 0, cor: '#90EE90', texto: '#0f172a' };
+    }
+    return resultado;
+  };
+
   // 1) custo anterior zerado → usa a sugestão de preço (roxo)
   if (!anterior) {
-    return {
+    return finalizar({
       valor: arredondar99(Number(linha.sugestao_preco) || 0),
       cor: '#836FFF',
       texto: '#ffffff',
-    };
+    });
   }
 
   // 2) custo atual igual ao anterior → zero (azul)
   if (atual === anterior) {
-    return {
+    return finalizar({
       valor: arredondar99(diferenca),
       cor: '#0000FF',
       texto: '#ffffff',
-    };
+    });
   }
 
   // 3) regra geral
@@ -56,15 +65,15 @@ function sugestaoDiferenca(linha, anterior, atual) {
 
   // 3a) soma igual ao preço on-line → zera o valor (verde)
   if (Number(soma.toFixed(2)) === Number(online.toFixed(2))) {
-    return { valor: 0, cor: '#00FF00', texto: '#0f172a' };
+    return { valor: 0, cor: '#90EE90', texto: '#0f172a' };
   }
 
   // 3b) caso normal (bege)
-  return {
+  return finalizar({
     valor: arredondar99(soma),
     cor: '#F5F5DC',
     texto: '#0f172a',
-  };
+  });
 }
 
 const dataBR = (v) => {
