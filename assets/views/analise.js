@@ -1,6 +1,6 @@
 // Análise de Alteração de Preço de Venda.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261203b';
-import * as ui from '../ui.js?v=20261203b';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261203c';
+import * as ui from '../ui.js?v=20261203c';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -28,19 +28,43 @@ function arredondar99(valor) {
   return resto >= 0.5 ? inteiro + 0.99 : inteiro - 1 + 0.99;
 }
 
-/** Sugestão Diferença conforme a regra de custo. */
+/** Sugestão Diferença conforme a regra de custo (valor + cor da célula). */
 function sugestaoDiferenca(linha, anterior, atual) {
-  let base;
+  const online = Number(linha.preco_online) || 0;
+  const diferenca = atual - anterior;
 
+  // 1) custo anterior zerado → usa a sugestão de preço (roxo)
   if (!anterior) {
-    base = Number(linha.sugestao_preco) || 0;
-  } else if (atual === anterior) {
-    base = atual - anterior;
-  } else {
-    base = (atual - anterior) + (Number(linha.preco_online) || 0);
+    return {
+      valor: arredondar99(Number(linha.sugestao_preco) || 0),
+      cor: '#836FFF',
+      texto: '#ffffff',
+    };
   }
 
-  return arredondar99(base);
+  // 2) custo atual igual ao anterior → zero (azul)
+  if (atual === anterior) {
+    return {
+      valor: arredondar99(diferenca),
+      cor: '#0000FF',
+      texto: '#ffffff',
+    };
+  }
+
+  // 3) regra geral
+  const soma = diferenca + online;
+
+  // 3a) soma igual ao preço on-line → zera o valor (verde)
+  if (Number(soma.toFixed(2)) === Number(online.toFixed(2))) {
+    return { valor: 0, cor: '#00FF00', texto: '#0f172a' };
+  }
+
+  // 3b) caso normal (bege)
+  return {
+    valor: arredondar99(soma),
+    cor: '#F5F5DC',
+    texto: '#0f172a',
+  };
 }
 
 const dataBR = (v) => {
@@ -393,7 +417,11 @@ export async function render(raiz, ctx) {
             <td class="mono">${ui.esc(l.serie_nf || '—')}</td>
             <td class="mono">${ui.esc(l.sku || '')}</td>
             <td>${ui.esc(l.descricao || '')}</td>
-            <td class="num">${moeda(sugestaoDiferenca(l, anterior, atual))}</td>
+            ${(() => {
+              const sugestao = sugestaoDiferenca(l, anterior, atual);
+              return `<td class="num" style="background:${sugestao.cor};color:${sugestao.texto}">${
+                moeda(sugestao.valor)}</td>`;
+            })()}
             <td class="num">${l.custo_gerencial === null ? '—' : moeda(l.custo_gerencial)}</td>
             <td class="num">${l.custo_anterior === null ? '—' : moeda(l.custo_anterior)}</td>
             <td class="num forte">${l.custo_atual === null ? '—' : moeda(l.custo_atual)}</td>
@@ -895,7 +923,7 @@ export async function render(raiz, ctx) {
         <td class="mono">${l.sku || ''}</td>
         <td>${l.descricao || ''}</td>
         <td class="num">${moeda(sugestaoDiferenca(l,
-          Number(l.custo_anterior) || 0, Number(l.custo_atual) || 0))}</td>
+          Number(l.custo_anterior) || 0, Number(l.custo_atual) || 0).valor)}</td>
         <td class="num">${l.custo_gerencial === null ? '' : moeda(l.custo_gerencial)}</td>
         <td class="num">${l.custo_anterior === null ? '' : moeda(l.custo_anterior)}</td>
         <td class="num">${l.custo_atual === null ? '' : moeda(l.custo_atual)}</td>
@@ -1000,7 +1028,7 @@ export async function render(raiz, ctx) {
         dados.push([
           dataBR(l.data), l.loja || '', l.cod_fornecedor || '', l.fornecedor || '',
           l.numero_nf || '', l.serie_nf || '', l.sku || '', l.descricao || '',
-          Number(sugestaoDiferenca(l, anterior, atual).toFixed(2)),
+          Number(sugestaoDiferenca(l, anterior, atual).valor.toFixed(2)),
           Number(l.custo_gerencial) || 0, anterior, atual,
           Number((atual - anterior).toFixed(4)), Number(variacaoPct.toFixed(2)),
           Number(l.margem_lucro) || 0, Number(l.margem_praticada) || 0,
