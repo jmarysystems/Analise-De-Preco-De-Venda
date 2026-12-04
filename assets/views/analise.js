@@ -1,6 +1,6 @@
 // Análise de Alteração de Preço de Venda.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261203a';
-import * as ui from '../ui.js?v=20261203a';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261203b';
+import * as ui from '../ui.js?v=20261203b';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -15,6 +15,33 @@ const numero = (v) => {
 const pct = (v) => (v === null || v === undefined || v === ''
   ? '—'
   : `${Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`);
+
+/** Arredonda para o ,99 mais próximo (regra de preço psicológico). */
+function arredondar99(valor) {
+  const v = Number(valor) || 0;
+  if (v <= 0) return 0;
+
+  if (v < 3) return Math.floor(v) + 0.99;
+
+  const inteiro = Math.floor(v);
+  const resto = v - inteiro;
+  return resto >= 0.5 ? inteiro + 0.99 : inteiro - 1 + 0.99;
+}
+
+/** Sugestão Diferença conforme a regra de custo. */
+function sugestaoDiferenca(linha, anterior, atual) {
+  let base;
+
+  if (!anterior) {
+    base = Number(linha.sugestao_preco) || 0;
+  } else if (atual === anterior) {
+    base = atual - anterior;
+  } else {
+    base = (atual - anterior) + (Number(linha.preco_online) || 0);
+  }
+
+  return arredondar99(base);
+}
 
 const dataBR = (v) => {
   if (!v) return '—';
@@ -366,8 +393,7 @@ export async function render(raiz, ctx) {
             <td class="mono">${ui.esc(l.serie_nf || '—')}</td>
             <td class="mono">${ui.esc(l.sku || '')}</td>
             <td>${ui.esc(l.descricao || '')}</td>
-            <td class="num">${l.preco_online === null ? '—'
-              : moeda((Number(l.preco_online) || 0) + (atual - anterior))}</td>
+            <td class="num">${moeda(sugestaoDiferenca(l, anterior, atual))}</td>
             <td class="num">${l.custo_gerencial === null ? '—' : moeda(l.custo_gerencial)}</td>
             <td class="num">${l.custo_anterior === null ? '—' : moeda(l.custo_anterior)}</td>
             <td class="num forte">${l.custo_atual === null ? '—' : moeda(l.custo_atual)}</td>
@@ -868,9 +894,8 @@ export async function render(raiz, ctx) {
         <td>${l.serie_nf || ''}</td>
         <td class="mono">${l.sku || ''}</td>
         <td>${l.descricao || ''}</td>
-        <td class="num">${l.preco_online === null ? ''
-          : moeda((Number(l.preco_online) || 0)
-            + ((Number(l.custo_atual) || 0) - (Number(l.custo_anterior) || 0)))}</td>
+        <td class="num">${moeda(sugestaoDiferenca(l,
+          Number(l.custo_anterior) || 0, Number(l.custo_atual) || 0))}</td>
         <td class="num">${l.custo_gerencial === null ? '' : moeda(l.custo_gerencial)}</td>
         <td class="num">${l.custo_anterior === null ? '' : moeda(l.custo_anterior)}</td>
         <td class="num">${l.custo_atual === null ? '' : moeda(l.custo_atual)}</td>
@@ -975,7 +1000,7 @@ export async function render(raiz, ctx) {
         dados.push([
           dataBR(l.data), l.loja || '', l.cod_fornecedor || '', l.fornecedor || '',
           l.numero_nf || '', l.serie_nf || '', l.sku || '', l.descricao || '',
-          Number(((Number(l.preco_online) || 0) + (atual - anterior)).toFixed(2)),
+          Number(sugestaoDiferenca(l, anterior, atual).toFixed(2)),
           Number(l.custo_gerencial) || 0, anterior, atual,
           Number((atual - anterior).toFixed(4)), Number(variacaoPct.toFixed(2)),
           Number(l.margem_lucro) || 0, Number(l.margem_praticada) || 0,
