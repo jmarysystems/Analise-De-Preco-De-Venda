@@ -1,6 +1,6 @@
 // Análise de Alteração de Preço de Venda.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261205g';
-import * as ui from '../ui.js?v=20261205g';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261205h';
+import * as ui from '../ui.js?v=20261205h';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -26,6 +26,15 @@ function arredondar99(valor) {
   const inteiro = Math.floor(v);
   const resto = v - inteiro;
   return resto >= 0.5 ? inteiro + 0.99 : inteiro - 1 + 0.99;
+}
+
+/** Arredonda para cima: menor valor terminado em ,99 que seja >= valor. */
+function arredondar99Cima(valor) {
+  const v = Number(valor) || 0;
+  if (v <= 0) return 0;
+
+  const base = Math.floor(v);
+  return base + 0.99 >= v - 1e-9 ? base + 0.99 : base + 1.99;
 }
 
 /** Cálculo bruto da Sugestão Diferença (valor + cor da célula). */
@@ -56,7 +65,7 @@ function calcularSugestaoBruta(linha, anterior, atual) {
     // regra final 3: custo igual, sem on-line e sem margem alvo → custo + 40%
     if (atual === anterior && online <= 0 && margemAlvo === 0) {
       return {
-        valor: arredondar99(atual * 1.4),
+        valor: arredondar99Cima(atual * 1.4),
         cor: '#F5F5DC',
         texto: '#0f172a',
       };
@@ -73,7 +82,7 @@ function calcularSugestaoBruta(linha, anterior, atual) {
       }
 
       return {
-        valor: arredondar99(atual * 1.4),
+        valor: arredondar99Cima(atual * 1.4),
         cor: '#F5F5DC',
         texto: '#0f172a',
       };
@@ -133,7 +142,7 @@ function sugestaoDiferenca(linha, anterior, atual) {
   // sem margem alvo cadastrada: nunca igual ou abaixo do custo → custo + 40%
   if (atual > 0 && margemAlvo === 0 && resultado.valor <= atual) {
     return {
-      valor: arredondar99(atual * 1.4),
+      valor: arredondar99Cima(atual * 1.4),
       cor: '#F5F5DC',
       texto: '#0f172a',
     };
