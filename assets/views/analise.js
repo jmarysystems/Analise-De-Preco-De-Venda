@@ -1,6 +1,6 @@
 // Análise de Alteração de Preço de Venda.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261205e';
-import * as ui from '../ui.js?v=20261205e';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261205f';
+import * as ui from '../ui.js?v=20261205f';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -28,8 +28,8 @@ function arredondar99(valor) {
   return resto >= 0.5 ? inteiro + 0.99 : inteiro - 1 + 0.99;
 }
 
-/** Sugestão Diferença conforme a regra de custo (valor + cor da célula). */
-function sugestaoDiferenca(linha, anterior, atual) {
+/** Cálculo bruto da Sugestão Diferença (valor + cor da célula). */
+function calcularSugestaoBruta(linha, anterior, atual) {
   const online = Number(linha.preco_online) || 0;
   const diferenca = atual - anterior;
 
@@ -120,6 +120,20 @@ function sugestaoDiferenca(linha, anterior, atual) {
     cor: '#F5F5DC',
     texto: '#0f172a',
   });
+}
+
+/**
+ * Sugestão Diferença final: nunca abaixo do custo atual.
+ * (valores zerados — regra do "igual ao preço on-line" — são preservados)
+ */
+function sugestaoDiferenca(linha, anterior, atual) {
+  const resultado = calcularSugestaoBruta(linha, anterior, atual);
+
+  if (atual > 0 && resultado.valor > 0 && resultado.valor < atual) {
+    return { ...resultado, valor: atual };
+  }
+
+  return resultado;
 }
 
 const dataBR = (v) => {
