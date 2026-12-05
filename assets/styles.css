@@ -512,3 +512,9 @@ input[type="checkbox"], input[type="radio"] { width: auto; }
 .tabela-relatorio th.col-margem,
 .tabela-relatorio td.col-margem{width:56px;max-width:60px;font-size:11px}
 .tabela-relatorio th.col-margem{font-size:9px}
+
+/* aba Vendas */
+.tabela-vendas{font-size:11px;margin-top:4px}
+.tabela-vendas thead th{font-size:9px;padding:6px 5px}
+.tabela-vendas tbody td{padding:6px 5px}
+.tabela-vendas td.zero-mensal{color:#9ca3af}
