@@ -1,6 +1,6 @@
 // Análise de Alteração de Preço de Venda.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261205f';
-import * as ui from '../ui.js?v=20261205f';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261205g';
+import * as ui from '../ui.js?v=20261205g';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -128,7 +128,18 @@ function calcularSugestaoBruta(linha, anterior, atual) {
  */
 function sugestaoDiferenca(linha, anterior, atual) {
   const resultado = calcularSugestaoBruta(linha, anterior, atual);
+  const margemAlvo = Number(linha.margem_lucro) || 0;
 
+  // sem margem alvo cadastrada: nunca igual ou abaixo do custo → custo + 40%
+  if (atual > 0 && margemAlvo === 0 && resultado.valor <= atual) {
+    return {
+      valor: arredondar99(atual * 1.4),
+      cor: '#F5F5DC',
+      texto: '#0f172a',
+    };
+  }
+
+  // piso geral: nunca abaixo do custo atual
   if (atual > 0 && resultado.valor > 0 && resultado.valor < atual) {
     return { ...resultado, valor: atual };
   }
