@@ -1,6 +1,6 @@
 // Análise de Alteração de Preço de Venda.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261205h';
-import * as ui from '../ui.js?v=20261205h';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261205i';
+import * as ui from '../ui.js?v=20261205i';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -248,6 +248,7 @@ export async function render(raiz, ctx) {
             <option value="variacao">Variação (%) maior</option>
             <option value="ordem_margem_menor">Margem Praticada (Menor)</option>
             <option value="ordem_margem_maior">Margem Praticada (Maior)</option>
+            <option value="gerencial_dif">Custo Gerencial != Custo Atual</option>
             <option value="sku">SKU</option>
           </select></label>
       </div>
@@ -442,6 +443,22 @@ export async function render(raiz, ctx) {
 
       return true;
     });
+
+    if (ordenar === 'gerencial_dif') {
+      const diferente = (l) => {
+        const gerencial = Number(l.custo_gerencial);
+        if (!Number.isFinite(gerencial)) return false;
+        const atual = Number(l.custo_atual) || 0;
+        return Number(gerencial.toFixed(2)) !== Number(atual.toFixed(2));
+      };
+
+      return lista
+        .filter(diferente)
+        .sort((a, b) => Math.abs((Number(b.custo_gerencial) || 0)
+          - (Number(b.custo_atual) || 0))
+          - Math.abs((Number(a.custo_gerencial) || 0)
+            - (Number(a.custo_atual) || 0)));
+    }
 
     if (ordenar === 'sku') {
       return lista.sort((a, b) => String(a.sku).localeCompare(String(b.sku)));
