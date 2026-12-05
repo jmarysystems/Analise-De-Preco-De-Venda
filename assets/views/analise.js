@@ -1,6 +1,6 @@
 // Análise de Alteração de Preço de Venda.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261205a';
-import * as ui from '../ui.js?v=20261205a';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261205b';
+import * as ui from '../ui.js?v=20261205b';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -53,7 +53,16 @@ function sugestaoDiferenca(linha, anterior, atual) {
       };
     }
 
-    // regra final 3: valor igual ao preço on-line → verde-claro e zero
+    // regra final 3: custo igual, sem on-line e sem margem alvo → custo + 40%
+    if (atual === anterior && online <= 0 && margemAlvo === 0) {
+      return {
+        valor: arredondar99(atual * 1.4),
+        cor: '#F5F5DC',
+        texto: '#0f172a',
+      };
+    }
+
+    // regra final 4: valor igual ao preço on-line → verde-claro e zero
     if (online > 0
       && Number(resultado.valor.toFixed(2)) === Number(online.toFixed(2))) {
       return { valor: 0, cor: '#90EE90', texto: '#0f172a' };
