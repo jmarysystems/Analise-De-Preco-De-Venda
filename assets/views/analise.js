@@ -1,6 +1,6 @@
 // Análise de Alteração de Preço de Venda.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261205c';
-import * as ui from '../ui.js?v=20261205c';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261205d';
+import * as ui from '../ui.js?v=20261205d';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -178,6 +178,8 @@ export async function render(raiz, ctx) {
           role="tab" aria-selected="false">Complementos</button>
         <button type="button" class="aba-filtro" data-aba="categorias"
           role="tab" aria-selected="false">Categorias</button>
+        <button type="button" class="aba-filtro" data-aba="vendas"
+          role="tab" aria-selected="false">Vendas</button>
       </div>
 
       <div class="grade grade-3 painel-filtro" id="aba-basicos" style="max-width:1200px">
@@ -214,6 +216,13 @@ export async function render(raiz, ctx) {
             <option value="ordem_margem_maior">Margem Praticada (Maior)</option>
             <option value="sku">SKU</option>
           </select></label>
+      </div>
+
+      <div class="painel-filtro oculto" id="aba-vendas" style="max-width:1400px">
+        <div id="vendas-info" class="sub" style="padding:6px 2px">
+          Clique em uma linha da tabela para ver o estoque atual e as vendas
+          mês a mês do produto.
+        </div>
       </div>
 
       <div class="painel-filtro oculto" id="aba-categorias" style="max-width:1200px">
@@ -486,6 +495,7 @@ export async function render(raiz, ctx) {
 
             return `<tr class="${l.marcado ? 'linha-marcada' : ''}"
               data-produto="${ui.esc(l.produto_id || '')}"
+              data-loja="${ui.esc(l.loja_id || '')}"
               data-sku="${ui.esc(l.sku || '')}"
               data-descricao="${ui.esc(l.descricao || '')}">
             <td class="col-marcar">${podeEditar
@@ -637,6 +647,82 @@ export async function render(raiz, ctx) {
 
   raiz.querySelector('#adicionar')?.addEventListener('click', () => abrirFormulario({}));
 
+
+  const MESES_CURTOS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+    'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+
+  async function mostrarVendas(tr) {
+    const alvoVendas = raiz.querySelector('#vendas-info');
+    if (!alvoVendas) return;
+
+    const produtoId = tr.dataset.produto;
+    const lojaId = tr.dataset.loja;
+    const descricao = tr.dataset.descricao || '';
+
+    alvoVendas.innerHTML = 'Consultando…';
+
+    try {
+      if (!produtoId || !lojaId) {
+        alvoVendas.innerHTML = `<b>${ui.esc(descricao)}</b><br>
+          <span style="color:#b45309">Produto não vinculado ao cadastro — sem dados de venda.</span>`;
+        return;
+      }
+
+      const anoAtual = new Date().getFullYear();
+
+      const { data } = await sb.from('produto_estoque_vendas_mensais')
+        .select('sku, descricao, unidade, estoque, total_ano, ' +
+          MESES_CURTOS.map((_, i) => `mes_${String(i + 1).padStart(2, '0')}`).join(', '))
+        .eq('loja_id', lojaId)
+        .eq('produto_id', produtoId)
+        .eq('ano', anoAtual)
+        .maybeSingle();
+
+      if (!data) {
+        alvoVendas.innerHTML = `<b>${ui.esc(descricao)}</b><br>
+          <span style="color:#b45309">Sem registro de estoque/vendas para este produto nesta loja.</span>`;
+        return;
+      }
+
+      const meses = MESES_CURTOS.map((_, i) => {
+        const chave = `mes_${String(i + 1).padStart(2, '0')}`;
+        return Number(data[chave]) || 0;
+      });
+
+      const mediaDiaria = (Number(data.total_ano) || 0) / 365;
+
+      alvoVendas.innerHTML = `
+        <div style="margin-bottom:6px">
+          <b>${ui.esc(data.sku)} — ${ui.esc(data.descricao || descricao)}</b>
+          <span class="sub"> · ${ui.esc(data.unidade || '')} · ano ${anoAtual}</span>
+        </div>
+        <div style="overflow:auto">
+          <table class="tabela-relatorio tabela-vendas">
+            <thead>
+              <tr>
+                <th class="num">Estoque<br>Atual</th>
+                <th class="num">Venda<br>Média<br>Diária</th>
+                ${MESES_CURTOS.map((m) => `<th class="num">QTD<br>Venda<br>${m}</th>`).join('')}
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="num">${numero(data.estoque).toLocaleString('pt-BR',
+                  { minimumFractionDigits: 3, maximumFractionDigits: 3 })}</td>
+                <td class="num">${mediaDiaria.toLocaleString('pt-BR',
+                  { minimumFractionDigits: 3, maximumFractionDigits: 3 })}</td>
+                ${meses.map((q) => `<td class="num ${q ? '' : 'zero-mensal'}">${
+                  q.toLocaleString('pt-BR', { minimumFractionDigits: 3,
+                    maximumFractionDigits: 3 })}</td>`).join('')}
+              </tr>
+            </tbody>
+          </table>
+        </div>`;
+    } catch (erro) {
+      alvoVendas.innerHTML = `<span style="color:#b3261e">${ui.esc(erro.message)}</span>`;
+    }
+  }
+
   async function mostrarCategorias(tr) {
     const alvoInfo = raiz.querySelector('#categoria-info');
     if (!alvoInfo) return;
@@ -703,6 +789,7 @@ export async function render(raiz, ctx) {
       tr.addEventListener('click', (ev) => {
         if (ev.target.closest('button')) return;
         mostrarCategorias(tr);
+        mostrarVendas(tr);
       });
     }
 
@@ -1170,6 +1257,8 @@ export async function render(raiz, ctx) {
         .classList.toggle('oculto', aba.dataset.aba !== 'complementos');
       raiz.querySelector('#aba-categorias')
         .classList.toggle('oculto', aba.dataset.aba !== 'categorias');
+      raiz.querySelector('#aba-vendas')
+        .classList.toggle('oculto', aba.dataset.aba !== 'vendas');
     });
   }
 
