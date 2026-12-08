@@ -43,6 +43,17 @@ function calcularSugestaoBruta(linha, anterior, atual) {
   const diferenca = atual - anterior;
 
   const finalizar = (resultado) => {
+    const margemAlvo = Number(linha.margem_lucro) || 0;
+
+    // regra final 0 (08/12/2026): custo anterior zerado e sem margem alvo → custo atual + 40%
+    if (!anterior && margemAlvo === 0) {
+      return {
+        valor: arredondar99Cima(atual * 1.4),
+        cor: '#F5F5DC',
+        texto: '#0f172a',
+      };
+    }
+
     // regra final 1: custo anterior zerado → sempre a sugestão de preço (,99)
     if (!anterior) {
       return {
@@ -53,7 +64,6 @@ function calcularSugestaoBruta(linha, anterior, atual) {
     }
 
     // regra final 2: custo igual, sem preço on-line e com margem alvo → sugestão
-    const margemAlvo = Number(linha.margem_lucro) || 0;
     if (atual === anterior && online <= 0 && margemAlvo > 0) {
       return {
         valor: arredondar99(Number(linha.sugestao_preco) || 0),
