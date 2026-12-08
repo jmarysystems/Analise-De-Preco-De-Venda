@@ -699,9 +699,17 @@ export async function render(raiz, ctx) {
   raiz.querySelector('#adicionar')?.addEventListener('click', () => abrirFormulario({}));
 
 
-  const MESES_CURTOS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
-    'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+  const MESES_CURTOS = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun',
+    'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 
+  /**
+   * Aba Vendas: últimos 12 meses (mês atual para trás) no formato da tela
+   * "Estoque Atual e Quantidade Vendida por Mês" do Produtos por
+   * Estabelecimento (tabela produto_estoque_vendas_mensais), com
+   * Total Período e Média Período.
+   * As linhas de compra ficam sem dados: não há compras por mês no banco
+   * (nem em preco_analises, nem nos XMLs de NF).
+   */
   async function mostrarVendas(tr) {
     const alvoVendas = raiz.querySelector('#vendas-info');
     if (!alvoVendas) return;
@@ -719,56 +727,92 @@ export async function render(raiz, ctx) {
         return;
       }
 
-      const anoAtual = new Date().getFullYear();
+      // últimos 12 meses, do mês atual para trás
+      const hoje = new Date();
+      const janela = [];
+      for (let i = 0; i < 12; i++) {
+        const d = new Date(hoje.getFullYear(), hoje.getMonth() - i, 1);
+        janela.push({ ano: d.getFullYear(), mes: d.getMonth() + 1 });
+      }
+      const anos = [...new Set(janela.map((m) => m.ano))];
 
-      const { data } = await sb.from('produto_estoque_vendas_mensais')
-        .select('sku, descricao, unidade, estoque, total_ano, ' +
-          MESES_CURTOS.map((_, i) => `mes_${String(i + 1).padStart(2, '0')}`).join(', '))
+      // agregado mensal (mesma fonte da tela mensal do PPE)
+      const { data: agregado } = await sb.from('produto_estoque_vendas_mensais')
+        .select('ano, sku, descricao, unidade, estoque, total_ano, ' +
+          Array.from({ length: 12 }, (_, i) => `mes_${String(i + 1).padStart(2, '0')}`).join(', '))
         .eq('loja_id', lojaId)
         .eq('produto_id', produtoId)
-        .eq('ano', anoAtual)
-        .maybeSingle();
+        .in('ano', anos);
 
-      if (!data) {
+      if (!agregado || !agregado.length) {
         alvoVendas.innerHTML = `<b>${ui.esc(descricao)}</b><br>
           <span style="color:#b45309">Sem registro de estoque/vendas para este produto nesta loja.</span>`;
         return;
       }
 
-      const meses = MESES_CURTOS.map((_, i) => {
-        const chave = `mes_${String(i + 1).padStart(2, '0')}`;
-        return Number(data[chave]) || 0;
-      });
+      // valor de venda por mês (tabela detalhada; pode ser nulo nos meses antigos)
+      const { data: vendas } = await sb.from('produto_vendas_mensais')
+        .select('ano, mes, valor_venda')
+        .eq('loja_id', lojaId)
+        .eq('produto_id', produtoId)
+        .in('ano', anos);
+      const mapaValor = new Map((vendas || [])
+        .map((v) => [`${v.ano}-${v.mes}`, Number(v.valor_venda) || 0]));
 
-      const mediaDiaria = (Number(data.total_ano) || 0) / 365;
+      const porAno = new Map(agregado.map((a) => [a.ano, a]));
+      const atual = porAno.get(hoje.getFullYear()) || agregado[0];
+      const qtd = janela.map(({ ano, mes }) => {
+        const linha = porAno.get(ano);
+        if (!linha) return 0;
+        return Number(linha[`mes_${String(mes).padStart(2, '0')}`]) || 0;
+      });
+      const valor = janela.map(({ ano, mes }) => mapaValor.get(`${ano}-${mes}`) || 0);
+
+      const mediaDiaria = (Number(atual.total_ano) || 0) / 365;
+
+      const fmtQtd = (v) => v.toLocaleString('pt-BR',
+        { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+      const fmtValor = (v) => v.toLocaleString('pt-BR',
+        { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+      const linhaTabela = (rotulo, valores, fmt) => {
+        const validos = valores.filter((v) => v !== null && v !== undefined);
+        const total = validos.reduce((s, v) => s + v, 0);
+        const cel = (v) => (v === null || v === undefined)
+          ? '<td class="num zero-mensal">—</td>'
+          : `<td class="num ${v ? '' : 'zero-mensal'}">${fmt(v)}</td>`;
+        const totalCel = validos.length === valores.length
+          ? `<td class="num"><b>${fmt(total)}</b></td>`
+            + `<td class="num"><b>${fmt(total / valores.length)}</b></td>`
+          : '<td class="num zero-mensal">—</td><td class="num zero-mensal">—</td>';
+        return `<tr><td style="text-align:left;white-space:nowrap">${rotulo}</td>`
+          + `${valores.map(cel).join('')}${totalCel}</tr>`;
+      };
 
       alvoVendas.innerHTML = `
         <div style="margin-bottom:6px">
-          <b>${ui.esc(data.sku)} — ${ui.esc(data.descricao || descricao)}</b>
-          <span class="sub"> · ${ui.esc(data.unidade || '')} · ano ${anoAtual}</span>
+          <b>${ui.esc(atual.sku)} — ${ui.esc(atual.descricao || descricao)}</b>
+          <span class="sub"> · ${ui.esc(atual.unidade || '')} · Estoque atual: ${fmtQtd(Number(atual.estoque) || 0)} · Venda média diária: ${fmtQtd(mediaDiaria)}</span>
         </div>
         <div style="overflow:auto">
           <table class="tabela-relatorio tabela-vendas">
             <thead>
               <tr>
-                <th class="num">Estoque<br>Atual</th>
-                <th class="num">Venda<br>Média<br>Diária</th>
-                ${MESES_CURTOS.map((m) => `<th class="num">QTD<br>Venda<br>${m}</th>`).join('')}
+                <th></th>
+                ${janela.map(({ ano, mes }) => `<th class="num">${MESES_CURTOS[mes - 1]}/${ano}</th>`).join('')}
+                <th class="num">Total<br>Período</th>
+                <th class="num">Média<br>Período</th>
               </tr>
             </thead>
             <tbody>
-              <tr>
-                <td class="num">${numero(data.estoque).toLocaleString('pt-BR',
-                  { minimumFractionDigits: 3, maximumFractionDigits: 3 })}</td>
-                <td class="num">${mediaDiaria.toLocaleString('pt-BR',
-                  { minimumFractionDigits: 3, maximumFractionDigits: 3 })}</td>
-                ${meses.map((q) => `<td class="num ${q ? '' : 'zero-mensal'}">${
-                  q.toLocaleString('pt-BR', { minimumFractionDigits: 3,
-                    maximumFractionDigits: 3 })}</td>`).join('')}
-              </tr>
+              ${linhaTabela('Quantidade de Compra', janela.map(() => null), fmtQtd)}
+              ${linhaTabela('Quantidade de Venda', qtd, fmtQtd)}
+              ${linhaTabela('Valor de Compra', janela.map(() => null), fmtValor)}
+              ${linhaTabela('Valor de Venda', valor, fmtValor)}
             </tbody>
           </table>
-        </div>`;
+        </div>
+        <div class="sub" style="margin-top:4px">Quantidade/Valor de Compra sem dados no Produtos por Estabelecimento — as compras por mês não são carregadas no sistema.</div>`;
     } catch (erro) {
       alvoVendas.innerHTML = `<span style="color:#b3261e">${ui.esc(erro.message)}</span>`;
     }
