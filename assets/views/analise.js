@@ -16,6 +16,20 @@ const pct = (v) => (v === null || v === undefined || v === ''
   ? '—'
   : `${Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`);
 
+/** Sigla da loja: "LOJA 04 - ARACAPÉ" -> "L4" (L1..L4). */
+const siglaLoja = (loja) => {
+  const n = String(loja || '').match(/LOJA\s*(\d+)/i)?.[1];
+  return n ? `L${Number(n)}` : (loja || '—');
+};
+
+/** P. ON-LINE - CUST. ANT: preço on-line menos custo anterior, só quando
+ * ambos são > 0; caso contrário null (a célula mostra "—"). */
+const difOnAnt = (linha) => {
+  const on = Number(linha.preco_online) || 0;
+  const ant = Number(linha.custo_anterior) || 0;
+  return on > 0 && ant > 0 ? on - ant : null;
+};
+
 /** Arredonda para o ,99 mais próximo (regra de preço psicológico). */
 function arredondar99(valor) {
   const v = Number(valor) || 0;
@@ -523,8 +537,6 @@ export async function render(raiz, ctx) {
           <tr>
             <th class="col-marcar"></th>
             <th>Loja</th>
-            <th class="estreita col-nf">Nº NF</th>
-            <th>Série</th>
             <th>SKU</th>
             <th>Descrição do Produto</th>
             <th class="num estreita col-dif">Sugestão<br>Diferença</th>
@@ -537,8 +549,10 @@ export async function render(raiz, ctx) {
             <th class="num estreita col-margem">Margem<br>praticada</th>
             <th class="num">Sugestão<br>de preço</th>
                         <th class="num">Preço<br>on-line</th>
-            <th class="num">Preço<br>off-line</th>
+            <th class="num">P. on-line<br>- cust. ant.</th>
             <th class="num">Diagnóstico</th>
+            <th class="estreita col-nf">Nº NF</th>
+            <th>Série</th>
             <th class="estreita col-cod">Cód.<br>Fornec.</th>
             <th>Descrição fornecedor</th>
             <th></th>
@@ -565,9 +579,7 @@ export async function render(raiz, ctx) {
                      l.marcado ? 'Desmarcar linha' : 'Marcar linha em azul'}">${
                      l.marcado ? '−' : '+'}</button>`
               : ''}</td>
-            <td>${ui.esc((l.loja || '—').replace(' - ', '|')).replace('|', '<br>')}</td>
-            <td class="mono estreita col-nf">${ui.esc(l.numero_nf || '—')}</td>
-            <td class="mono">${ui.esc(l.serie_nf || '—')}</td>
+            <td>${ui.esc(siglaLoja(l.loja))}</td>
             <td class="mono">${ui.esc(l.sku || '')}</td>
             <td>${ui.esc(l.descricao || '')}</td>
             ${(() => {
@@ -595,12 +607,14 @@ export async function render(raiz, ctx) {
               pct(l.margem_praticada)}</td>
             <td class="num">${l.sugestao_preco === null ? '—' : moeda(l.sugestao_preco)}</td>
             <td class="num">${l.preco_online === null ? '—' : moeda(l.preco_online)}</td>
-            <td class="num">${l.preco_offline === null ? '—' : moeda(l.preco_offline)}</td>
+            <td class="num">${(() => { const d = difOnAnt(l); return d === null ? '—' : moeda(d); })()}</td>
             <td>${praticada < 0
               ? `<span class="diag ruim">Prejuízo Direto (-${moeda(prejuizo)}/un)</span>`
               : praticada < alvo
                 ? '<span class="diag alerta">Abaixo da margem alvo</span>'
                 : '<span class="diag ok">Margem adequada</span>'}</td>
+            <td class="mono estreita col-nf">${ui.esc(l.numero_nf || '—')}</td>
+            <td class="mono">${ui.esc(l.serie_nf || '—')}</td>
             <td class="mono estreita col-cod">${ui.esc(l.cod_fornecedor || '—')}</td>
             <td>${ui.esc(l.fornecedor || '—')}</td>
             <td class="acoes">${podeEditar
@@ -1189,11 +1203,9 @@ export async function render(raiz, ctx) {
 
       const linhasHtml = lista.map((l) => `<tr>
         <td>${dataBR(l.data)}</td>
-        <td>${l.loja || ''}</td>
+        <td>${siglaLoja(l.loja)}</td>
         <td>${l.cod_fornecedor || ''}</td>
         <td>${l.fornecedor || ''}</td>
-        <td>${l.numero_nf || ''}</td>
-        <td>${l.serie_nf || ''}</td>
         <td class="mono">${l.sku || ''}</td>
         <td>${l.descricao || ''}</td>
         <td class="num">${moeda(sugestaoDiferenca(l,
@@ -1215,7 +1227,9 @@ export async function render(raiz, ctx) {
           ? 'zero' : ''}">${pct(l.margem_praticada)}</td>
         <td class="num">${l.sugestao_preco === null ? '' : moeda(l.sugestao_preco)}</td>
         <td class="num">${l.preco_online === null ? '' : moeda(l.preco_online)}</td>
-        <td class="num">${l.preco_offline === null ? '' : moeda(l.preco_offline)}</td>
+        <td class="num">${(() => { const d = difOnAnt(l); return d === null ? '' : moeda(d); })()}</td>
+        <td>${l.numero_nf || ''}</td>
+        <td>${l.serie_nf || ''}</td>
       </tr>`).join('');
 
       const html = `<!doctype html>
@@ -1249,7 +1263,7 @@ export async function render(raiz, ctx) {
   <table>
     <thead><tr>
       <th>Data</th><th>Loja</th><th>Cód. Forn.</th><th>Descrição fornecedor</th>
-      <th>Nº NF</th><th>Série</th><th>SKU</th><th>Descrição</th>
+      <th>SKU</th><th>Descrição</th>
       <th class="num">Sugestão Diferença</th>
       <th class="num">Custo gerencial</th>
       <th class="num">Custo anterior</th><th class="num">Custo atual</th>
@@ -1257,7 +1271,8 @@ export async function render(raiz, ctx) {
       <th class="num">Variação (%)</th><th class="num">Margem alvo</th>
       <th class="num">Margem praticada</th>
       <th class="num">Sugestão</th>
-      <th class="num">Preço on-line</th><th class="num">Preço off-line</th>
+      <th class="num">Preço on-line</th><th class="num">P. on-line - cust. ant.</th>
+      <th>Nº NF</th><th>Série</th>
     </tr></thead>
     <tbody>${linhasHtml}</tbody>
     <tfoot><tr><td colspan="10">Custo atual total</td>
@@ -1288,35 +1303,39 @@ export async function render(raiz, ctx) {
       if (!lista.length) { ui.toast('Nada para exportar.', 'erro'); return; }
 
       const dados = [['DATA', 'LOJA', 'CÓD. FORNEC.', 'DESCRIÇÃO FORNECEDOR',
-        'Nº NF', 'SÉRIE NF', 'SKU', 'DESCRIÇÃO', 'SUGESTÃO DIFERENÇA',
+        'SKU', 'DESCRIÇÃO', 'SUGESTÃO DIFERENÇA',
         'CUSTO GERENCIAL', 'CUSTO ANTERIOR',
         'CUSTO ATUAL', 'DIFERE. AT-ANT.', 'VARIAÇÃO (%)', 'MARGEM ALVO (%)',
         '% MARGEM PRATICADA',
-        'SUGESTÃO DE PREÇO', 'PREÇO ON-LINE', 'PREÇO OFF-LINE']];
+        'SUGESTÃO DE PREÇO', 'PREÇO ON-LINE', 'P. ON-LINE - CUST. ANT',
+        'Nº NF', 'SÉRIE NF']];
 
       for (const l of lista) {
         const anterior = Number(l.custo_anterior) || 0;
         const atual = Number(l.custo_atual) || 0;
         const variacaoPct = anterior ? ((atual - anterior) / anterior) * 100 : 0;
+        const dOnAnt = difOnAnt(l);
 
         dados.push([
-          dataBR(l.data), l.loja || '', l.cod_fornecedor || '', l.fornecedor || '',
-          l.numero_nf || '', l.serie_nf || '', l.sku || '', l.descricao || '',
+          dataBR(l.data), siglaLoja(l.loja), l.cod_fornecedor || '', l.fornecedor || '',
+          l.sku || '', l.descricao || '',
           Number(sugestaoDiferenca(l, anterior, atual).valor.toFixed(2)),
           Number(l.custo_gerencial) || 0, anterior, atual,
           Number((atual - anterior).toFixed(4)), Number(variacaoPct.toFixed(2)),
           Number(l.margem_lucro) || 0, Number(l.margem_praticada) || 0,
           Number(l.sugestao_preco) || 0,
-          Number(l.preco_online) || 0, Number(l.preco_offline) || 0,
+          Number(l.preco_online) || 0, dOnAnt === null ? '' : Number(dOnAnt.toFixed(2)),
+          l.numero_nf || '', l.serie_nf || '',
         ]);
       }
 
       const XLSX = await import('https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs');
       const planilha = XLSX.utils.aoa_to_sheet(dados);
-      planilha['!cols'] = [{ wch: 11 }, { wch: 26 }, { wch: 13 }, { wch: 30 },
-        { wch: 10 }, { wch: 8 }, { wch: 10 }, { wch: 40 }, { wch: 14 },
-        { wch: 13 }, { wch: 13 }, { wch: 15 }, { wch: 16 }, { wch: 15 },
-        { wch: 13 }, { wch: 13 }];
+      planilha['!cols'] = [{ wch: 11 }, { wch: 8 }, { wch: 13 }, { wch: 30 },
+        { wch: 10 }, { wch: 40 }, { wch: 14 },
+        { wch: 13 }, { wch: 13 }, { wch: 13 }, { wch: 15 }, { wch: 12 },
+        { wch: 13 }, { wch: 16 }, { wch: 15 }, { wch: 13 }, { wch: 16 },
+        { wch: 10 }, { wch: 8 }];
 
       const livro = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(livro, planilha, 'Análise de preço');
