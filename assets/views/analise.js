@@ -62,6 +62,8 @@ function arredondar99Cima(valor) {
  *   cor/texto: cores das duas colunas (verde quando novo é 0, bege no resto)
  *   diagnostico: 'CUSTO > TABELADO' quando a regra 01 detecta custo atual
  *     acima do custo tabelado (ou null, e vale o diagnóstico normal).
+ *   regra: número da regra aplicada (1–7; null sem custo atual). A tabela
+ *     mostra esse número no botão da primeira coluna (no lugar do "+").
  * ctx: { categoria, familia, tabelado } — ver contextoRegra().
  * Sem custo atual não há como calcular: sugestao e novo voltam null ("—"). */
 function calcularNovoPreco(linha, anterior, atual, ctx = {}) {
@@ -71,7 +73,7 @@ function calcularNovoPreco(linha, anterior, atual, ctx = {}) {
   const codigo = String(linha.cod_fornecedor || '').trim();
 
   if (!atual || atual <= 0) {
-    return { sugestao: null, novo: null, cor: null, texto: null, diagnostico: null };
+    return { sugestao: null, novo: null, cor: null, texto: null, diagnostico: null, regra: null };
   }
 
   const precoPorMargem = (m) => ((m / 100) * atual) + atual;
@@ -82,6 +84,7 @@ function calcularNovoPreco(linha, anterior, atual, ctx = {}) {
   let sugestao = null;
   let temporario = null;
   let diagnostico = null;
+  let regra = null;
 
   // Regra 01 — NORSA (14) com preço tabelado: preço de venda da tabela.
   // Sem preço tabelado, cai para a próxima regra.
@@ -91,6 +94,7 @@ function calcularNovoPreco(linha, anterior, atual, ctx = {}) {
     if (vendaTabela > 0) {
       sugestao = vendaTabela;
       temporario = vendaTabela; // preço tabelado usado como está, sem arredondar
+      regra = 1;
       if (custoTabela > 0 && atual > custoTabela) diagnostico = 'CUSTO > TABELADO';
     }
   }
@@ -99,18 +103,21 @@ function calcularNovoPreco(linha, anterior, atual, ctx = {}) {
   if (temporario === null && categoria === 'PERFUMARIA') {
     sugestao = precoPorMargem(50);
     temporario = arredondar99(sugestao);
+    regra = 2;
   }
 
   // Regra 03 — família começa com IOG (cobre IOGURTE e IOG): custo + 40%.
   if (temporario === null && familia.startsWith('IOG')) {
     sugestao = precoPorMargem(40);
     temporario = arredondar99(sugestao);
+    regra = 3;
   }
 
   // Regra 04 — família começa com LEITE PASTEURIZAD (singular/plural): +20%.
   if (temporario === null && familia.startsWith('LEITE PASTEURIZAD')) {
     sugestao = precoPorMargem(20);
     temporario = arredondar99(sugestao);
+    regra = 4;
   }
 
   // Regra 05 — HORTIFRUTI: margem praticada, senão alvo, senão 45%.
@@ -118,6 +125,7 @@ function calcularNovoPreco(linha, anterior, atual, ctx = {}) {
     const m = praticada > 0 ? praticada : (alvo > 0 ? alvo : 45);
     sugestao = precoPorMargem(m);
     temporario = arredondar99(sugestao);
+    regra = 5;
   }
 
   // Regra 06 — PEPSICO (385): igual à regra 05.
@@ -125,6 +133,7 @@ function calcularNovoPreco(linha, anterior, atual, ctx = {}) {
     const m = praticada > 0 ? praticada : (alvo > 0 ? alvo : 45);
     sugestao = precoPorMargem(m);
     temporario = arredondar99(sugestao);
+    regra = 6;
   }
 
   // Regra 07 — demais: margem alvo, senão praticada, senão 45%.
@@ -132,6 +141,7 @@ function calcularNovoPreco(linha, anterior, atual, ctx = {}) {
     const m = alvo > 0 ? alvo : (praticada > 0 ? praticada : 45);
     sugestao = precoPorMargem(m);
     temporario = arredondar99(sugestao);
+    regra = 7;
   }
 
   // NOVO PREÇO = 0,00 (verde) quando igual ao preço on-line.
@@ -143,6 +153,7 @@ function calcularNovoPreco(linha, anterior, atual, ctx = {}) {
     cor: igualOnline ? '#90EE90' : '#F5F5DC',
     texto: '#0f172a',
     diagnostico,
+    regra,
   };
 }
 
@@ -594,7 +605,7 @@ export async function render(raiz, ctx) {
       <div class="tabela-rolagem"><table class="tabela-relatorio">
         <thead>
           <tr>
-            <th class="col-marcar"></th>
+            <th class="col-marcar">Regra</th>
             <th>Loja</th>
             <th>SKU</th>
             <th>Descrição do Produto</th>
@@ -636,9 +647,10 @@ export async function render(raiz, ctx) {
               data-descricao="${ui.esc(l.descricao || '')}">
             <td class="col-marcar">${podeEditar
               ? `<button type="button" class="marcar ${l.marcado ? 'on' : ''}"
-                   data-marcar="${ui.esc(l.id)}" title="${
+                   data-marcar="${ui.esc(l.id)}" title="Regra ${
+                     np.regra === null ? '—' : String(np.regra).padStart(2, '0')} · ${
                      l.marcado ? 'Desmarcar linha' : 'Marcar linha em azul'}">${
-                     l.marcado ? '−' : '+'}</button>`
+                     np.regra === null ? '—' : String(np.regra).padStart(2, '0')}</button>`
               : ''}</td>
             <td>${ui.esc(siglaLoja(l.loja))}</td>
             <td class="mono">${ui.esc(l.sku || '')}</td>
@@ -996,8 +1008,8 @@ export async function render(raiz, ctx) {
           if (tr) tr.classList.toggle('linha-marcada', novoValor);
 
           b.classList.toggle('on', novoValor);
-          b.textContent = novoValor ? '−' : '+';
-          b.title = novoValor ? 'Desmarcar linha' : 'Marcar linha em azul';
+          // o rótulo continua sendo o número da regra; só o estado muda
+          b.title = `Regra ${b.textContent} · ${novoValor ? 'Desmarcar linha' : 'Marcar linha em azul'}`;
           b.disabled = false;
         } catch (erro) {
           ui.toast(erro.message, 'erro');
