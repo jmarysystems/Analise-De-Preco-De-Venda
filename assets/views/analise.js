@@ -609,6 +609,8 @@ export async function render(raiz, ctx) {
             <th>Loja</th>
             <th>SKU</th>
             <th>Descrição do Produto</th>
+            <th>Embal.<br>Entrada</th>
+            <th class="num">Qtd NF<br>Entrada</th>
             <th class="num">Novo<br>Preço</th>
             <th class="num estreita col-dif">Sugestão<br>Diferença</th>
             <th class="num">Custo<br>gerencial</th>
@@ -655,6 +657,9 @@ export async function render(raiz, ctx) {
             <td>${ui.esc(siglaLoja(l.loja))}</td>
             <td class="mono">${ui.esc(l.sku || '')}</td>
             <td>${ui.esc(l.descricao || '')}</td>
+            <td>${ui.esc(l.embal_entrada || '—')}</td>
+            <td class="num">${l.qtd_nf_entrada === null || l.qtd_nf_entrada === undefined
+              ? '—' : Number(l.qtd_nf_entrada).toLocaleString('pt-BR', { maximumFractionDigits: 3 })}</td>
             ${(() => {
               const fmt = (v) => (v === null ? '—' : moeda(v));
               const estilo = np.cor ? ` style="background:${np.cor};color:${np.texto}"` : '';
@@ -702,7 +707,7 @@ export async function render(raiz, ctx) {
           }).join('')}
         </tbody>
         <tfoot><tr>
-          <th colspan="9" class="num">Variação total de custo</th>
+          <th colspan="11" class="num">Variação total de custo</th>
           <th colspan="13" class="num">${moeda(variacaoCusto)}</th>
         </tr></tfoot>
       </table></div>`;
@@ -1284,6 +1289,9 @@ export async function render(raiz, ctx) {
         <td>${l.fornecedor || ''}</td>
         <td class="mono">${l.sku || ''}</td>
         <td>${l.descricao || ''}</td>
+        <td>${l.embal_entrada || ''}</td>
+        <td class="num">${l.qtd_nf_entrada === null || l.qtd_nf_entrada === undefined ? ''
+          : Number(l.qtd_nf_entrada).toLocaleString('pt-BR', { maximumFractionDigits: 3 })}</td>
         ${(() => {
           const np = calcularNovoPreco(l, Number(l.custo_anterior) || 0,
             Number(l.custo_atual) || 0, contextoRegra(l));
@@ -1344,6 +1352,8 @@ export async function render(raiz, ctx) {
     <thead><tr>
       <th>Data</th><th>Loja</th><th>Cód. Forn.</th><th>Descrição fornecedor</th>
       <th>SKU</th><th>Descrição</th>
+      <th>Embal. Entrada</th>
+      <th class="num">Qtd NF Entrada</th>
       <th class="num">Novo Preço</th>
       <th class="num">Sugestão Diferença</th>
       <th class="num">Custo gerencial</th>
@@ -1356,7 +1366,7 @@ export async function render(raiz, ctx) {
       <th>Nº NF</th><th>Série</th>
     </tr></thead>
     <tbody>${linhasHtml}</tbody>
-    <tfoot><tr><td colspan="10">Custo atual total</td>
+    <tfoot><tr><td colspan="12">Custo atual total</td>
       <td class="num">${moeda(totalCusto)}</td>
       <td colspan="9"></td></tr></tfoot>
   </table>
@@ -1384,7 +1394,7 @@ export async function render(raiz, ctx) {
       if (!lista.length) { ui.toast('Nada para exportar.', 'erro'); return; }
 
       const dados = [['DATA', 'LOJA', 'CÓD. FORNEC.', 'DESCRIÇÃO FORNECEDOR',
-        'SKU', 'DESCRIÇÃO', 'NOVO PREÇO', 'SUGESTÃO DIFERENÇA',
+        'SKU', 'DESCRIÇÃO', 'EMBAL. ENTRADA', 'QTD NF ENTRADA', 'NOVO PREÇO', 'SUGESTÃO DIFERENÇA',
         'CUSTO GERENCIAL', 'CUSTO ANTERIOR',
         'CUSTO ATUAL', 'DIFERE. AT-ANT.', 'VARIAÇÃO (%)', 'MARGEM ALVO (%)',
         '% MARGEM PRATICADA',
@@ -1401,6 +1411,8 @@ export async function render(raiz, ctx) {
         dados.push([
           dataBR(l.data), siglaLoja(l.loja), l.cod_fornecedor || '', l.fornecedor || '',
           l.sku || '', l.descricao || '',
+          l.embal_entrada || '',
+          l.qtd_nf_entrada === null || l.qtd_nf_entrada === undefined ? '' : Number(l.qtd_nf_entrada),
           np.novo === null ? '' : Number(np.novo.toFixed(2)),
           np.sugestao === null ? '' : Number(np.sugestao.toFixed(2)),
           Number(l.custo_gerencial) || 0, anterior, atual,
@@ -1415,7 +1427,7 @@ export async function render(raiz, ctx) {
       const XLSX = await import('https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs');
       const planilha = XLSX.utils.aoa_to_sheet(dados);
       planilha['!cols'] = [{ wch: 11 }, { wch: 8 }, { wch: 13 }, { wch: 30 },
-        { wch: 10 }, { wch: 40 }, { wch: 14 }, { wch: 14 },
+        { wch: 10 }, { wch: 40 }, { wch: 12 }, { wch: 12 }, { wch: 14 }, { wch: 14 },
         { wch: 13 }, { wch: 13 }, { wch: 13 }, { wch: 15 }, { wch: 12 },
         { wch: 13 }, { wch: 16 }, { wch: 15 }, { wch: 13 }, { wch: 16 },
         { wch: 10 }, { wch: 8 }];
