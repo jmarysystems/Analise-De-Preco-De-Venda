@@ -51,133 +51,99 @@ function arredondar99Cima(valor) {
   return base + 0.99 >= v - 1e-9 ? base + 0.99 : base + 1.99;
 }
 
-/** Cálculo bruto da Sugestão Diferença (valor + cor da célula). */
-function calcularSugestaoBruta(linha, anterior, atual) {
+/** NOVO PREÇO + SUGESTÃO DIFERENÇA — regras 10/12/2026 (substituem as antigas).
+ * Margens no sistema estão em percentual (ex.: 10,92 = 10,92%), por isso
+ * as fórmulas dividem a margem por 100. Regras avaliadas na ordem 01→07;
+ * vale a primeira que se aplicar. `anterior` não é mais usado no cálculo
+ * (mantido na assinatura por compatibilidade com as chamadas existentes).
+ * Retorna:
+ *   sugestao: SUGESTÃO DIFERENÇA (valor bruto, sem arredondar)
+ *   novo: NOVO PREÇO (arredondado ,99 normal; 0 quando igual ao on-line)
+ *   cor/texto: cores das duas colunas (verde quando novo é 0, bege no resto)
+ *   diagnostico: 'CUSTO > TABELADO' quando a regra 01 detecta custo atual
+ *     acima do custo tabelado (ou null, e vale o diagnóstico normal).
+ * ctx: { categoria, familia, tabelado } — ver contextoRegra().
+ * Sem custo atual não há como calcular: sugestao e novo voltam null ("—"). */
+function calcularNovoPreco(linha, anterior, atual, ctx = {}) {
   const online = Number(linha.preco_online) || 0;
-  const diferenca = atual - anterior;
+  const praticada = Number(linha.margem_praticada) || 0; // em %
+  const alvo = Number(linha.margem_lucro) || 0; // em %
+  const codigo = String(linha.cod_fornecedor || '').trim();
 
-  const finalizar = (resultado) => {
-    const margemAlvo = Number(linha.margem_lucro) || 0;
-
-    // regra final 0 (08/12/2026): custo anterior zerado e sem margem alvo → custo atual + 40%
-    if (!anterior && margemAlvo === 0) {
-      return {
-        valor: arredondar99Cima(atual * 1.4),
-        cor: '#F5F5DC',
-        texto: '#0f172a',
-      };
-    }
-
-    // regra final 1: custo anterior zerado → sempre a sugestão de preço (,99)
-    if (!anterior) {
-      return {
-        valor: arredondar99(Number(linha.sugestao_preco) || 0),
-        cor: '#836FFF',
-        texto: '#ffffff',
-      };
-    }
-
-    // regra final 2: custo igual, sem preço on-line e com margem alvo → sugestão
-    if (atual === anterior && online <= 0 && margemAlvo > 0) {
-      return {
-        valor: arredondar99(Number(linha.sugestao_preco) || 0),
-        cor: '#836FFF',
-        texto: '#ffffff',
-      };
-    }
-
-    // regra final 3: custo igual, sem on-line e sem margem alvo → custo + 40%
-    if (atual === anterior && online <= 0 && margemAlvo === 0) {
-      return {
-        valor: arredondar99Cima(atual * 1.4),
-        cor: '#F5F5DC',
-        texto: '#0f172a',
-      };
-    }
-
-    // regra final 4: custo mudou e não há preço on-line
-    if (atual !== anterior && online <= 0) {
-      if (margemAlvo > 0) {
-        return {
-          valor: arredondar99(Number(linha.sugestao_preco) || 0),
-          cor: '#836FFF',
-          texto: '#ffffff',
-        };
-      }
-
-      return {
-        valor: arredondar99Cima(atual * 1.4),
-        cor: '#F5F5DC',
-        texto: '#0f172a',
-      };
-    }
-
-    // regra final 5: valor igual ao preço on-line → verde-claro e zero
-    if (online > 0
-      && Number(resultado.valor.toFixed(2)) === Number(online.toFixed(2))) {
-      return { valor: 0, cor: '#90EE90', texto: '#0f172a' };
-    }
-
-    return resultado;
-  };
-
-  // 1) custo anterior zerado → usa a sugestão de preço (roxo)
-  if (!anterior) {
-    return finalizar({
-      valor: arredondar99(Number(linha.sugestao_preco) || 0),
-      cor: '#836FFF',
-      texto: '#ffffff',
-    });
+  if (!atual || atual <= 0) {
+    return { sugestao: null, novo: null, cor: null, texto: null, diagnostico: null };
   }
 
-  // 2) custo atual igual ao anterior → zero (azul)
-  if (atual === anterior) {
-    return finalizar({
-      valor: arredondar99(diferenca),
-      cor: '#0000FF',
-      texto: '#ffffff',
-    });
+  const precoPorMargem = (m) => ((m / 100) * atual) + atual;
+
+  const categoria = String(ctx.categoria || '').trim().toUpperCase();
+  const familia = String(ctx.familia || '').trim().toUpperCase();
+
+  let sugestao = null;
+  let temporario = null;
+  let diagnostico = null;
+
+  // Regra 01 — NORSA (14) com preço tabelado: preço de venda da tabela.
+  // Sem preço tabelado, cai para a próxima regra.
+  if (temporario === null && codigo === '14' && ctx.tabelado) {
+    const vendaTabela = Number(ctx.tabelado.valor_venda) || 0;
+    const custoTabela = Number(ctx.tabelado.valor_custo) || 0;
+    if (vendaTabela > 0) {
+      sugestao = vendaTabela;
+      temporario = vendaTabela; // preço tabelado usado como está, sem arredondar
+      if (custoTabela > 0 && atual > custoTabela) diagnostico = 'CUSTO > TABELADO';
+    }
   }
 
-  // 3) regra geral
-  const soma = diferenca + online;
-
-  // 3a) soma igual ao preço on-line → zera o valor (verde)
-  if (Number(soma.toFixed(2)) === Number(online.toFixed(2))) {
-    return { valor: 0, cor: '#90EE90', texto: '#0f172a' };
+  // Regra 02 — PERFUMARIA: custo + 50%.
+  if (temporario === null && categoria === 'PERFUMARIA') {
+    sugestao = precoPorMargem(50);
+    temporario = arredondar99(sugestao);
   }
 
-  // 3b) caso normal (bege)
-  return finalizar({
-    valor: arredondar99(soma),
-    cor: '#F5F5DC',
+  // Regra 03 — família começa com IOG (cobre IOGURTE e IOG): custo + 40%.
+  if (temporario === null && familia.startsWith('IOG')) {
+    sugestao = precoPorMargem(40);
+    temporario = arredondar99(sugestao);
+  }
+
+  // Regra 04 — família começa com LEITE PASTEURIZAD (singular/plural): +20%.
+  if (temporario === null && familia.startsWith('LEITE PASTEURIZAD')) {
+    sugestao = precoPorMargem(20);
+    temporario = arredondar99(sugestao);
+  }
+
+  // Regra 05 — HORTIFRUTI: margem praticada, senão alvo, senão 45%.
+  if (temporario === null && categoria === 'HORTIFRUTI') {
+    const m = praticada > 0 ? praticada : (alvo > 0 ? alvo : 45);
+    sugestao = precoPorMargem(m);
+    temporario = arredondar99(sugestao);
+  }
+
+  // Regra 06 — PEPSICO (385): igual à regra 05.
+  if (temporario === null && codigo === '385') {
+    const m = praticada > 0 ? praticada : (alvo > 0 ? alvo : 45);
+    sugestao = precoPorMargem(m);
+    temporario = arredondar99(sugestao);
+  }
+
+  // Regra 07 — demais: margem alvo, senão praticada, senão 45%.
+  if (temporario === null) {
+    const m = alvo > 0 ? alvo : (praticada > 0 ? praticada : 45);
+    sugestao = precoPorMargem(m);
+    temporario = arredondar99(sugestao);
+  }
+
+  // NOVO PREÇO = 0,00 (verde) quando igual ao preço on-line.
+  const igualOnline = online > 0
+    && Number(temporario.toFixed(2)) === Number(online.toFixed(2));
+  return {
+    sugestao,
+    novo: igualOnline ? 0 : temporario,
+    cor: igualOnline ? '#90EE90' : '#F5F5DC',
     texto: '#0f172a',
-  });
-}
-
-/**
- * Sugestão Diferença final: nunca abaixo do custo atual.
- * (valores zerados — regra do "igual ao preço on-line" — são preservados)
- */
-function sugestaoDiferenca(linha, anterior, atual) {
-  const resultado = calcularSugestaoBruta(linha, anterior, atual);
-  const margemAlvo = Number(linha.margem_lucro) || 0;
-
-  // sem margem alvo cadastrada: nunca igual ou abaixo do custo → custo + 40%
-  if (atual > 0 && margemAlvo === 0 && resultado.valor <= atual) {
-    return {
-      valor: arredondar99Cima(atual * 1.4),
-      cor: '#F5F5DC',
-      texto: '#0f172a',
-    };
-  }
-
-  // piso geral: nunca abaixo do custo atual
-  if (atual > 0 && resultado.valor > 0 && resultado.valor < atual) {
-    return { ...resultado, valor: atual };
-  }
-
-  return resultado;
+    diagnostico,
+  };
 }
 
 const dataBR = (v) => {
@@ -352,8 +318,101 @@ export async function render(raiz, ctx) {
     if (error) throw new Error(error.message);
     linhas = data || [];
     mapaDivergentes = null;
+    await carregarReferencias();
     preencherFornecedores();
     desenhar();
+  }
+
+  // ------------------------------------------- dados de apoio (regras 01–05)
+  // categoria/família por SKU e preço tabelado da NORSA — carregados uma vez
+  // por carga da tela e reutilizados em cada desenho, impressão e exportação.
+  let referencias = null;
+
+  async function carregarReferencias() {
+    const refs = {
+      porSku: new Map(), tabeladoPorProduto: new Map(), tabeladoPorSku: new Map(),
+    };
+    try {
+      // 1) produtos dos SKUs da tela -> categoria_id / familia_id
+      const skus = [...new Set(linhas
+        .map((l) => String(l.sku || '').trim()).filter(Boolean))];
+      const nomes = { categoria: new Map(), familia: new Map() };
+      const catIds = new Set();
+      const famIds = new Set();
+      for (let i = 0; i < skus.length; i += 200) {
+        const { data, error } = await sb.from('produtos')
+          .select('sku, categoria_id, familia_id')
+          .in('sku', skus.slice(i, i + 200));
+        if (error) throw new Error(error.message);
+        for (const p of data || []) {
+          refs.porSku.set(String(p.sku),
+            { categoria_id: p.categoria_id, familia_id: p.familia_id });
+          if (p.categoria_id) catIds.add(p.categoria_id);
+          if (p.familia_id) famIds.add(p.familia_id);
+        }
+      }
+      for (const [tabela, ids, mapa] of [
+        ['arm_categorias', [...catIds], nomes.categoria],
+        ['arm_familias', [...famIds], nomes.familia],
+      ]) {
+        for (let i = 0; i < ids.length; i += 200) {
+          const { data, error } = await sb.from(tabela)
+            .select('id, descricao')
+            .in('id', ids.slice(i, i + 200));
+          if (error) throw new Error(error.message);
+          for (const r of data || []) mapa.set(r.id, r.descricao || '');
+        }
+      }
+      for (const [sku, ids] of refs.porSku) {
+        refs.porSku.set(sku, {
+          categoria: nomes.categoria.get(ids.categoria_id) || '',
+          familia: nomes.familia.get(ids.familia_id) || '',
+        });
+      }
+
+      // 2) preço tabelado da NORSA (fornecedor código 14)
+      const { data: forn } = await sb.from('fornecedores')
+        .select('id')
+        .eq('codigo_fornecedor', '14')
+        .maybeSingle();
+      let norsaId = forn?.id || null;
+      if (!norsaId) {
+        const { data: fornNome } = await sb.from('fornecedores')
+          .select('id')
+          .ilike('razao_social', '%NORSA%')
+          .limit(1)
+          .maybeSingle();
+        norsaId = fornNome?.id || null;
+      }
+      if (norsaId) {
+        const { data, error } = await sb.from('preco_tabelado')
+          .select('produto_id, codigo_claeck, valor_custo, valor_venda')
+          .eq('fornecedor_id', norsaId);
+        if (error) throw new Error(error.message);
+        for (const t of data || []) {
+          const item = { valor_custo: t.valor_custo, valor_venda: t.valor_venda };
+          if (t.produto_id) refs.tabeladoPorProduto.set(t.produto_id, item);
+          if (t.codigo_claeck) refs.tabeladoPorSku.set(String(t.codigo_claeck), item);
+        }
+      }
+    } catch (erro) {
+      // sem os dados de apoio as regras 01–05 degradam para a regra 07;
+      // a tabela continua funcionando.
+      ui.toast(`Aviso: dados de apoio não carregaram (${erro.message}).`, 'erro');
+    }
+    referencias = refs;
+  }
+
+  function contextoRegra(l) {
+    const refs = referencias || {
+      porSku: new Map(), tabeladoPorProduto: new Map(), tabeladoPorSku: new Map(),
+    };
+    const prod = refs.porSku.get(String(l.sku || '')) || {};
+    const tabelado = String(l.cod_fornecedor || '').trim() === '14'
+      ? (refs.tabeladoPorProduto.get(l.produto_id)
+        || refs.tabeladoPorSku.get(String(l.sku || '')) || null)
+      : null;
+    return { categoria: prod.categoria || '', familia: prod.familia || '', tabelado };
   }
 
   function preencherFornecedores() {
@@ -539,6 +598,7 @@ export async function render(raiz, ctx) {
             <th>Loja</th>
             <th>SKU</th>
             <th>Descrição do Produto</th>
+            <th class="num">Novo<br>Preço</th>
             <th class="num estreita col-dif">Sugestão<br>Diferença</th>
             <th class="num">Custo<br>gerencial</th>
             <th class="num">Custo<br>anterior</th>
@@ -567,6 +627,7 @@ export async function render(raiz, ctx) {
             const alvo = Number(l.margem_lucro) || 0;
             const preco = Number(l.preco_offline) || Number(l.preco_online) || 0;
             const prejuizo = praticada < 0 ? atual - preco : 0;
+            const np = calcularNovoPreco(l, anterior, atual, contextoRegra(l));
 
             return `<tr class="${l.marcado ? 'linha-marcada' : ''}"
               data-produto="${ui.esc(l.produto_id || '')}"
@@ -583,9 +644,10 @@ export async function render(raiz, ctx) {
             <td class="mono">${ui.esc(l.sku || '')}</td>
             <td>${ui.esc(l.descricao || '')}</td>
             ${(() => {
-              const sugestao = sugestaoDiferenca(l, anterior, atual);
-              return `<td class="num" style="background:${sugestao.cor};color:${sugestao.texto}">${
-                moeda(sugestao.valor)}</td>`;
+              const fmt = (v) => (v === null ? '—' : moeda(v));
+              const estilo = np.cor ? ` style="background:${np.cor};color:${np.texto}"` : '';
+              return `<td class="num"${estilo}>${fmt(np.novo)}</td>`
+                + `<td class="num"${estilo}>${fmt(np.sugestao)}</td>`;
             })()}
             <td class="num">${l.custo_gerencial === null ? '—' : moeda(l.custo_gerencial)}</td>
             <td class="num">${l.custo_anterior === null ? '—' : moeda(l.custo_anterior)}</td>
@@ -608,11 +670,13 @@ export async function render(raiz, ctx) {
             <td class="num">${l.sugestao_preco === null ? '—' : moeda(l.sugestao_preco)}</td>
             <td class="num">${l.preco_online === null ? '—' : moeda(l.preco_online)}</td>
             <td class="num">${(() => { const d = difOnAnt(l); return d === null ? '—' : moeda(d); })()}</td>
-            <td>${praticada < 0
-              ? `<span class="diag ruim">Prejuízo Direto (-${moeda(prejuizo)}/un)</span>`
-              : praticada < alvo
-                ? '<span class="diag alerta">Abaixo da margem alvo</span>'
-                : '<span class="diag ok">Margem adequada</span>'}</td>
+            <td>${np.diagnostico
+              ? `<span class="diag" style="background:#dc2626;color:#ffffff">${np.diagnostico}</span>`
+              : praticada < 0
+                ? `<span class="diag ruim">Prejuízo Direto (-${moeda(prejuizo)}/un)</span>`
+                : praticada < alvo
+                  ? '<span class="diag alerta">Abaixo da margem alvo</span>'
+                  : '<span class="diag ok">Margem adequada</span>'}</td>
             <td class="mono estreita col-nf">${ui.esc(l.numero_nf || '—')}</td>
             <td class="mono">${ui.esc(l.serie_nf || '—')}</td>
             <td class="mono estreita col-cod">${ui.esc(l.cod_fornecedor || '—')}</td>
@@ -626,8 +690,8 @@ export async function render(raiz, ctx) {
           }).join('')}
         </tbody>
         <tfoot><tr>
-          <th colspan="8" class="num">Variação total de custo</th>
-          <th colspan="12" class="num">${moeda(variacaoCusto)}</th>
+          <th colspan="9" class="num">Variação total de custo</th>
+          <th colspan="13" class="num">${moeda(variacaoCusto)}</th>
         </tr></tfoot>
       </table></div>`;
 
@@ -1208,8 +1272,12 @@ export async function render(raiz, ctx) {
         <td>${l.fornecedor || ''}</td>
         <td class="mono">${l.sku || ''}</td>
         <td>${l.descricao || ''}</td>
-        <td class="num">${moeda(sugestaoDiferenca(l,
-          Number(l.custo_anterior) || 0, Number(l.custo_atual) || 0).valor)}</td>
+        ${(() => {
+          const np = calcularNovoPreco(l, Number(l.custo_anterior) || 0,
+            Number(l.custo_atual) || 0, contextoRegra(l));
+          const fmt = (v) => (v === null ? '' : moeda(v));
+          return `<td class="num">${fmt(np.novo)}</td><td class="num">${fmt(np.sugestao)}</td>`;
+        })()}
         <td class="num">${l.custo_gerencial === null ? '' : moeda(l.custo_gerencial)}</td>
         <td class="num">${l.custo_anterior === null ? '' : moeda(l.custo_anterior)}</td>
         <td class="num">${l.custo_atual === null ? '' : moeda(l.custo_atual)}</td>
@@ -1264,6 +1332,7 @@ export async function render(raiz, ctx) {
     <thead><tr>
       <th>Data</th><th>Loja</th><th>Cód. Forn.</th><th>Descrição fornecedor</th>
       <th>SKU</th><th>Descrição</th>
+      <th class="num">Novo Preço</th>
       <th class="num">Sugestão Diferença</th>
       <th class="num">Custo gerencial</th>
       <th class="num">Custo anterior</th><th class="num">Custo atual</th>
@@ -1277,7 +1346,7 @@ export async function render(raiz, ctx) {
     <tbody>${linhasHtml}</tbody>
     <tfoot><tr><td colspan="10">Custo atual total</td>
       <td class="num">${moeda(totalCusto)}</td>
-      <td colspan="5"></td></tr></tfoot>
+      <td colspan="9"></td></tr></tfoot>
   </table>
   <div class="rodape">Gerado pelo sistema Análise de Preço de Venda em ${
     new Date().toLocaleString('pt-BR')}.</div>
@@ -1303,7 +1372,7 @@ export async function render(raiz, ctx) {
       if (!lista.length) { ui.toast('Nada para exportar.', 'erro'); return; }
 
       const dados = [['DATA', 'LOJA', 'CÓD. FORNEC.', 'DESCRIÇÃO FORNECEDOR',
-        'SKU', 'DESCRIÇÃO', 'SUGESTÃO DIFERENÇA',
+        'SKU', 'DESCRIÇÃO', 'NOVO PREÇO', 'SUGESTÃO DIFERENÇA',
         'CUSTO GERENCIAL', 'CUSTO ANTERIOR',
         'CUSTO ATUAL', 'DIFERE. AT-ANT.', 'VARIAÇÃO (%)', 'MARGEM ALVO (%)',
         '% MARGEM PRATICADA',
@@ -1315,11 +1384,13 @@ export async function render(raiz, ctx) {
         const atual = Number(l.custo_atual) || 0;
         const variacaoPct = anterior ? ((atual - anterior) / anterior) * 100 : 0;
         const dOnAnt = difOnAnt(l);
+        const np = calcularNovoPreco(l, anterior, atual, contextoRegra(l));
 
         dados.push([
           dataBR(l.data), siglaLoja(l.loja), l.cod_fornecedor || '', l.fornecedor || '',
           l.sku || '', l.descricao || '',
-          Number(sugestaoDiferenca(l, anterior, atual).valor.toFixed(2)),
+          np.novo === null ? '' : Number(np.novo.toFixed(2)),
+          np.sugestao === null ? '' : Number(np.sugestao.toFixed(2)),
           Number(l.custo_gerencial) || 0, anterior, atual,
           Number((atual - anterior).toFixed(4)), Number(variacaoPct.toFixed(2)),
           Number(l.margem_lucro) || 0, Number(l.margem_praticada) || 0,
@@ -1332,7 +1403,7 @@ export async function render(raiz, ctx) {
       const XLSX = await import('https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs');
       const planilha = XLSX.utils.aoa_to_sheet(dados);
       planilha['!cols'] = [{ wch: 11 }, { wch: 8 }, { wch: 13 }, { wch: 30 },
-        { wch: 10 }, { wch: 40 }, { wch: 14 },
+        { wch: 10 }, { wch: 40 }, { wch: 14 }, { wch: 14 },
         { wch: 13 }, { wch: 13 }, { wch: 13 }, { wch: 15 }, { wch: 12 },
         { wch: 13 }, { wch: 16 }, { wch: 15 }, { wch: 13 }, { wch: 16 },
         { wch: 10 }, { wch: 8 }];
