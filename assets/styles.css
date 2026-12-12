@@ -518,3 +518,8 @@ input[type="checkbox"], input[type="radio"] { width: auto; }
 .tabela-vendas thead th{font-size:9px;padding:6px 5px}
 .tabela-vendas tbody td{padding:6px 5px}
 .tabela-vendas td.zero-mensal{color:#9ca3af}
+.oculto{display:none}
+#regra-conteudo h3{margin:0 0 10px;font-size:17px;color:#0f2744}
+#regra-conteudo p{margin:0 0 10px;line-height:1.55}
+#regra-conteudo ul{margin:0 0 10px;padding-left:22px;line-height:1.55}
+#regra-conteudo li{margin-bottom:6px}
