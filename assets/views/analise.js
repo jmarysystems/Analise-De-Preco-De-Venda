@@ -591,7 +591,6 @@ export async function render(raiz, ctx) {
     const descricao = tr.dataset.descricao || '';
     if (!sku) return;
 
-    ativarAba('historico');
     historicoSku = sku;
     historicoProduto = null;
     historicoResumo.textContent = '';
