@@ -334,6 +334,10 @@ export async function render(raiz, ctx) {
         role="tab" aria-selected="true">Análise de Preço</button>
       <button type="button" class="aba-filtro" data-aba-principal="regras"
         role="tab" aria-selected="false">Regras</button>
+      <button type="button" class="aba-filtro" data-aba-principal="categorias"
+        role="tab" aria-selected="false">Categorias</button>
+      <button type="button" class="aba-filtro" data-aba-principal="vendas"
+        role="tab" aria-selected="false">Vendas</button>
       <button type="button" class="aba-filtro" data-aba-principal="historico"
         role="tab" aria-selected="false">Histórico de Custos</button>
     </div>
@@ -345,10 +349,6 @@ export async function render(raiz, ctx) {
           role="tab" aria-selected="true">Dados Básicos</button>
         <button type="button" class="aba-filtro" data-aba="complementos"
           role="tab" aria-selected="false">Complementos</button>
-        <button type="button" class="aba-filtro" data-aba="categorias"
-          role="tab" aria-selected="false">Categorias</button>
-        <button type="button" class="aba-filtro" data-aba="vendas"
-          role="tab" aria-selected="false">Vendas</button>
       </div>
 
       <div class="grade grade-3 painel-filtro" id="aba-basicos" style="max-width:1200px">
@@ -386,20 +386,6 @@ export async function render(raiz, ctx) {
             <option value="gerencial_dif">Custo Gerencial != Custo Atual</option>
             <option value="sku">SKU</option>
           </select></label>
-      </div>
-
-      <div class="painel-filtro oculto" id="aba-vendas" style="max-width:1400px">
-        <div id="vendas-info" class="sub" style="padding:6px 2px">
-          Clique em uma linha da tabela para ver o estoque atual e as vendas
-          mês a mês do produto.
-        </div>
-      </div>
-
-      <div class="painel-filtro oculto" id="aba-categorias" style="max-width:1200px">
-        <div id="categoria-info" class="sub" style="padding:6px 2px">
-          Clique em uma linha da tabela para ver a categoria, a subcategoria
-          e a família do produto.
-        </div>
       </div>
 
       <div class="grade grade-3 painel-filtro oculto" id="aba-complementos"
@@ -456,6 +442,26 @@ export async function render(raiz, ctx) {
       </div>
     </div>
 
+    <div id="painel-categorias" class="oculto">
+      <div class="cartao">
+        <div class="cartao-topo"><h2>Categorias</h2></div>
+        <div id="categoria-info" class="sub" style="padding:6px 2px">
+          Clique em uma linha da tabela Análise de alteração de preço para ver
+          a categoria, a subcategoria e a família do produto.
+        </div>
+      </div>
+    </div>
+
+    <div id="painel-vendas" class="oculto">
+      <div class="cartao">
+        <div class="cartao-topo"><h2>Vendas</h2></div>
+        <div id="vendas-info" class="sub" style="padding:6px 2px">
+          Clique em uma linha da tabela Análise de alteração de preço para ver
+          o estoque atual e as vendas mês a mês do produto.
+        </div>
+      </div>
+    </div>
+
     <div id="painel-historico" class="oculto">
       <div class="cartao">
         <div class="cartao-topo">
@@ -484,6 +490,8 @@ export async function render(raiz, ctx) {
   // ---------------------------------------------------------- abas principais
   const painelAnalise = raiz.querySelector('#painel-analise');
   const painelRegras = raiz.querySelector('#painel-regras');
+  const painelCategorias = raiz.querySelector('#painel-categorias');
+  const painelVendas = raiz.querySelector('#painel-vendas');
   const painelHistorico = raiz.querySelector('#painel-historico');
   const regraConteudo = raiz.querySelector('#regra-conteudo');
 
@@ -514,6 +522,8 @@ export async function render(raiz, ctx) {
     }
     painelAnalise.classList.toggle('oculto', aba !== 'analise');
     painelRegras.classList.toggle('oculto', aba !== 'regras');
+    painelCategorias.classList.toggle('oculto', aba !== 'categorias');
+    painelVendas.classList.toggle('oculto', aba !== 'vendas');
     painelHistorico.classList.toggle('oculto', aba !== 'historico');
   }
 
@@ -1762,9 +1772,9 @@ export async function render(raiz, ctx) {
     });
   };
 
-  for (const aba of raiz.querySelectorAll('.aba-filtro')) {
+  for (const aba of raiz.querySelectorAll('[data-aba]')) {
     aba.addEventListener('click', () => {
-      for (const b of raiz.querySelectorAll('.aba-filtro')) {
+      for (const b of raiz.querySelectorAll('[data-aba]')) {
         const ativa = b === aba;
         b.classList.toggle('ativa', ativa);
         b.setAttribute('aria-selected', String(ativa));
@@ -1773,10 +1783,6 @@ export async function render(raiz, ctx) {
         .classList.toggle('oculto', aba.dataset.aba !== 'basicos');
       raiz.querySelector('#aba-complementos')
         .classList.toggle('oculto', aba.dataset.aba !== 'complementos');
-      raiz.querySelector('#aba-categorias')
-        .classList.toggle('oculto', aba.dataset.aba !== 'categorias');
-      raiz.querySelector('#aba-vendas')
-        .classList.toggle('oculto', aba.dataset.aba !== 'vendas');
     });
   }
 
