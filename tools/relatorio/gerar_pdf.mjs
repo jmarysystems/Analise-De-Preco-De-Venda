@@ -23,25 +23,34 @@ function dataSaoPaulo(deslocamentoDias = 0) {
 }
 
 async function consultar(data) {
-  const url = `${SUPABASE_URL}/rest/v1/preco_analises`
+  const base = `${SUPABASE_URL}/rest/v1/preco_analises`
     + `?select=loja,numero_nf,serie_nf,sku,descricao,fornecedor,`
     + `custo_anterior,margem_lucro,custo_atual,margem_praticada,`
     + `sugestao_preco,custo_gerencial,preco_online,preco_offline`
-    + `&data=eq.${data}`;
+    + `&data=eq.${data}&order=id`;
 
-  const resposta = await fetch(url, {
-    headers: {
-      apikey: CHAVE,
-      Authorization: `Bearer ${CHAVE}`,
-      Prefer: 'count=exact',
-    },
-  });
+  // O PostgREST devolve no máximo 1000 linhas por requisição;
+  // pagina com limit/offset para não cortar dias com mais movimento.
+  const linhas = [];
+  const PAGINA = 1000;
+  for (let offset = 0; ; offset += PAGINA) {
+    const resposta = await fetch(`${base}&limit=${PAGINA}&offset=${offset}`, {
+      headers: {
+        apikey: CHAVE,
+        Authorization: `Bearer ${CHAVE}`,
+      },
+    });
 
-  if (!resposta.ok) {
-    throw new Error(`Supabase ${resposta.status}: ${await resposta.text()}`);
+    if (!resposta.ok) {
+      throw new Error(`Supabase ${resposta.status}: ${await resposta.text()}`);
+    }
+
+    const pagina = await resposta.json();
+    linhas.push(...pagina);
+    if (pagina.length < PAGINA) break;
   }
 
-  return resposta.json();
+  return linhas;
 }
 
 async function ultimaDataComDados(dataInicial) {
