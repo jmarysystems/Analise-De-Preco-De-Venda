@@ -334,6 +334,8 @@ export async function render(raiz, ctx) {
         role="tab" aria-selected="true">Análise de Preço</button>
       <button type="button" class="aba-filtro" data-aba-principal="regras"
         role="tab" aria-selected="false">Regras</button>
+      <button type="button" class="aba-filtro" data-aba-principal="historico"
+        role="tab" aria-selected="false">Histórico de Custos</button>
     </div>
 
     <div id="painel-analise">
@@ -452,6 +454,19 @@ export async function render(raiz, ctx) {
         </div>
         <div id="regra-conteudo"></div>
       </div>
+    </div>
+
+    <div id="painel-historico" class="oculto">
+      <div class="cartao">
+        <div class="cartao-topo">
+          <h2>Histórico de custos</h2>
+          <span class="sub" id="historico-resumo"></span>
+        </div>
+        <div id="historico-conteudo" class="sub" style="padding:6px 2px">
+          Clique em uma linha da tabela Análise de alteração de preço para ver
+          o histórico de custo do produto.
+        </div>
+      </div>
     </div>`;
 
   const alvo = raiz.querySelector('#tabela');
@@ -469,6 +484,7 @@ export async function render(raiz, ctx) {
   // ---------------------------------------------------------- abas principais
   const painelAnalise = raiz.querySelector('#painel-analise');
   const painelRegras = raiz.querySelector('#painel-regras');
+  const painelHistorico = raiz.querySelector('#painel-historico');
   const regraConteudo = raiz.querySelector('#regra-conteudo');
 
   function mostrarRegra(chave) {
@@ -490,17 +506,116 @@ export async function render(raiz, ctx) {
   }
   mostrarRegra('geral');
 
+  function ativarAba(aba) {
+    for (const b of raiz.querySelectorAll('[data-aba-principal]')) {
+      const ativa = b.dataset.abaPrincipal === aba;
+      b.classList.toggle('ativa', ativa);
+      b.setAttribute('aria-selected', String(ativa));
+    }
+    painelAnalise.classList.toggle('oculto', aba !== 'analise');
+    painelRegras.classList.toggle('oculto', aba !== 'regras');
+    painelHistorico.classList.toggle('oculto', aba !== 'historico');
+  }
+
   for (const b of raiz.querySelectorAll('[data-aba-principal]')) {
-    b.addEventListener('click', () => {
-      const aba = b.dataset.abaPrincipal;
-      for (const outra of raiz.querySelectorAll('[data-aba-principal]')) {
-        const ativa = outra === b;
-        outra.classList.toggle('ativa', ativa);
-        outra.setAttribute('aria-selected', String(ativa));
+    b.addEventListener('click', () => ativarAba(b.dataset.abaPrincipal));
+  }
+
+  // ------------------------------------------- aba Histórico de Custos
+  const historicoConteudo = raiz.querySelector('#historico-conteudo');
+  const historicoResumo = raiz.querySelector('#historico-resumo');
+  const nomeLoja = new Map(lojas.map((l) => [l.id, l.nome]));
+  let historicoSku = '';
+  let historicoProduto = null;
+  let historicoLinhas = [];
+  let historicoTemMais = false;
+
+  function desenharHistorico() {
+    historicoResumo.textContent =
+      `${ui.num(historicoLinhas.length, 0)} entrada(s) carregada(s)${historicoTemMais ? ' — há mais' : ''}`;
+    const ean = historicoProduto?.ean || '—';
+    const unidade = (historicoProduto?.unidade || '—').toUpperCase();
+    historicoConteudo.classList.remove('sub');
+    historicoConteudo.innerHTML = `
+      <div class="tabela-rolagem"><table class="tabela">
+        <thead><tr>
+          <th>SKU</th><th>EAN</th><th>Descrição</th><th>Un.</th><th>Loja</th>
+          <th class="num">Valor Custo</th><th>Data Entrada</th><th>Nº NF</th>
+          <th>Série NF</th><th>Cód. Fornec.</th><th>Descrição Fornecedor</th>
+          <th>Embal. Entrada</th><th class="num">Qtd NF Entrada</th>
+        </tr></thead>
+        <tbody>
+          ${historicoLinhas.map((l) => `<tr>
+            <td>${ui.esc(l.sku)}</td>
+            <td>${ui.esc(ean)}</td>
+            <td>${ui.esc(l.descricao || '—')}</td>
+            <td>${ui.esc(unidade)}</td>
+            <td>${ui.esc((nomeLoja.get(l.loja_id) || l.loja || '').replace(/^LOJA\s*/i, '') || '—')}</td>
+            <td class="num">${ui.num(l.custo_atual, 2)}</td>
+            <td>${ui.dataBR(l.data)}</td>
+            <td>${ui.esc(l.numero_nf || '—')}</td>
+            <td>${ui.esc(l.serie_nf || '—')}</td>
+            <td>${ui.esc(l.cod_fornecedor || '—')}</td>
+            <td>${ui.esc(l.fornecedor || '—')}</td>
+            <td>${ui.esc(l.embal_entrada || '—')}</td>
+            <td class="num">${l.qtd_nf_entrada == null ? '—' : ui.num(l.qtd_nf_entrada, 3)}</td>
+          </tr>`).join('')}
+        </tbody>
+      </table></div>
+      ${historicoTemMais ? `<div style="margin-top:12px">
+        <button type="button" class="botao-pequeno" id="historico-mais">
+          Carregar mais (${ui.num(historicoLinhas.length, 0)} carregadas)</button></div>` : ''}`;
+    historicoConteudo.querySelector('#historico-mais')
+      ?.addEventListener('click', () => carregarHistorico(false));
+  }
+
+  async function carregarHistorico(reiniciar) {
+    if (reiniciar) historicoLinhas = [];
+    const TAMANHO = 100;
+    const { data, error } = await sb.from('preco_analises')
+      .select('id, data, loja, loja_id, sku, descricao, custo_atual, numero_nf, '
+        + 'serie_nf, cod_fornecedor, fornecedor, embal_entrada, qtd_nf_entrada')
+      .eq('sku', historicoSku)
+      .order('data', { ascending: false })
+      .order('id', { ascending: false })
+      .range(historicoLinhas.length, historicoLinhas.length + TAMANHO);
+    if (error) throw error;
+    historicoTemMais = (data || []).length > TAMANHO;
+    historicoLinhas = historicoLinhas.concat((data || []).slice(0, TAMANHO));
+    desenharHistorico();
+  }
+
+  async function mostrarHistorico(tr) {
+    const sku = tr.dataset.sku;
+    const produtoId = tr.dataset.produto;
+    const descricao = tr.dataset.descricao || '';
+    if (!sku) return;
+
+    ativarAba('historico');
+    historicoSku = sku;
+    historicoProduto = null;
+    historicoResumo.textContent = '';
+    historicoConteudo.classList.add('sub');
+    historicoConteudo.innerHTML =
+      `Consultando histórico de custo de <b>${ui.esc(sku)} — ${ui.esc(descricao)}</b>…`;
+
+    try {
+      let q = sb.from('produtos').select('id, sku, descricao, ean, unidade');
+      q = produtoId ? q.eq('id', produtoId) : q.eq('sku', sku);
+      const { data: produto } = await q.maybeSingle();
+      historicoProduto = produto;
+
+      await carregarHistorico(true);
+      if (!historicoLinhas.length) {
+        historicoConteudo.classList.add('sub');
+        historicoConteudo.innerHTML =
+          `<b>${ui.esc(sku)} — ${ui.esc(descricao)}</b><br>Nenhuma entrada encontrada.`;
+        historicoResumo.textContent = '0 entrada(s)';
       }
-      painelAnalise.classList.toggle('oculto', aba !== 'analise');
-      painelRegras.classList.toggle('oculto', aba !== 'regras');
-    });
+    } catch (erro) {
+      historicoConteudo.innerHTML =
+        `<span style="color:#b3261e">${ui.esc(erro.message)}</span>`;
+    }
   }
 
   // ---------------------------------------------------------------- dados
@@ -1174,6 +1289,7 @@ export async function render(raiz, ctx) {
         if (ev.target.closest('button')) return;
         mostrarCategorias(tr);
         mostrarVendas(tr);
+        mostrarHistorico(tr);
       });
     }
 
