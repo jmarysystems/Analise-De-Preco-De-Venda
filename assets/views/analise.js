@@ -340,10 +340,13 @@ export async function render(raiz, ctx) {
         role="tab" aria-selected="false">Vendas</button>
       <button type="button" class="aba-filtro" data-aba-principal="historico"
         role="tab" aria-selected="false">Histórico de Custos</button>
+      <button type="button" id="alternar-filtros" title="Ocultar filtros"
+        style="margin-left:auto;border:none;background:none;cursor:pointer;
+          font-size:18px;line-height:1;padding:4px 10px;color:#334155">▲</button>
     </div>
 
     <div id="painel-analise">
-    <div class="cartao" style="margin-bottom:16px">
+    <div class="cartao" id="cartao-filtros" style="margin-bottom:16px">
       <div class="abas-filtro" role="tablist">
         <button type="button" class="aba-filtro ativa" data-aba="basicos"
           role="tab" aria-selected="true">Dados Básicos</button>
@@ -530,6 +533,14 @@ export async function render(raiz, ctx) {
   for (const b of raiz.querySelectorAll('[data-aba-principal]')) {
     b.addEventListener('click', () => ativarAba(b.dataset.abaPrincipal));
   }
+
+  const cartaoFiltros = raiz.querySelector('#cartao-filtros');
+  const btnAlternarFiltros = raiz.querySelector('#alternar-filtros');
+  btnAlternarFiltros.addEventListener('click', () => {
+    const oculto = cartaoFiltros.classList.toggle('oculto');
+    btnAlternarFiltros.textContent = oculto ? '▼' : '▲';
+    btnAlternarFiltros.title = oculto ? 'Mostrar filtros' : 'Ocultar filtros';
+  });
 
   // ------------------------------------------- aba Histórico de Custos
   const historicoConteudo = raiz.querySelector('#historico-conteudo');
