@@ -528,6 +528,8 @@ export async function render(raiz, ctx) {
     painelCategorias.classList.toggle('oculto', aba !== 'categorias');
     painelVendas.classList.toggle('oculto', aba !== 'vendas');
     painelHistorico.classList.toggle('oculto', aba !== 'historico');
+    // A seta só faz sentido na aba Análise de Preço (onde ficam os filtros).
+    btnAlternarFiltros.style.display = aba === 'analise' ? '' : 'none';
   }
 
   for (const b of raiz.querySelectorAll('[data-aba-principal]')) {
