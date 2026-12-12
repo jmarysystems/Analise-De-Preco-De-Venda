@@ -185,6 +185,130 @@ const CAMPOS_TEXTO = ['loja', 'cod_fornecedor', 'fornecedor', 'numero_nf',
 const CAMPOS_NUMERO = ['custo_anterior', 'margem_lucro', 'custo_atual',
   'custo_gerencial', 'preco_online', 'preco_offline'];
 
+// Aba Regras: texto das regras 01 a 07 do NOVO PREÇO / SUGESTÃO DIFERENÇA
+// (documento de regras revisado em 10/12/2026).
+const REGRAS = [
+  {
+    numero: '01',
+    titulo: 'Regra 01 — Produto do Produtos por Fornecedor 14 - NORSA REFRIGERANTES S.A',
+    corpo: `
+      <p><b>SUGESTÃO DIFERENÇA</b> = preço tabelado de venda (VENDA TABELA).</p>
+      <p><b>VALOR_TEMPORARIO</b> = preço tabelado de venda (VENDA TABELA), sem arredondamento.</p>
+      <ul>
+        <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
+        <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
+        <li>Se o CUSTO ATUAL for maior que o CUSTO UNIT. do preço tabelado → na coluna
+          DIAGNÓSTICO, fundo vermelho e texto branco: <b>CUSTO &gt; TABELADO</b>
+          (o NOVO PREÇO continua sendo o preço tabelado).</li>
+        <li>Se o produto não tiver preço tabelado → aplicar a próxima regra que se aplicar ao produto.</li>
+      </ul>`,
+  },
+  {
+    numero: '02',
+    titulo: 'Regra 02 — Produto da categoria PERFUMARIA',
+    corpo: `
+      <p><b>SUGESTÃO DIFERENÇA</b> = ((50/100) × Custo Atual) + Custo Atual.</p>
+      <p><b>VALOR_TEMPORARIO</b> = ((50/100) × Custo Atual) + Custo Atual,
+        com arredondamento 99 normal.</p>
+      <ul>
+        <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
+        <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
+      </ul>`,
+  },
+  {
+    numero: '03',
+    titulo: 'Regra 03 — Produto de família que comece com IOG',
+    corpo: `
+      <p><b>SUGESTÃO DIFERENÇA</b> = ((40/100) × Custo Atual) + Custo Atual.</p>
+      <p><b>VALOR_TEMPORARIO</b> = ((40/100) × Custo Atual) + Custo Atual,
+        com arredondamento 99 normal.</p>
+      <ul>
+        <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
+        <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
+      </ul>`,
+  },
+  {
+    numero: '04',
+    titulo: 'Regra 04 — Produto da família que comece com LEITE PASTEURIZAD',
+    corpo: `
+      <p><b>SUGESTÃO DIFERENÇA</b> = ((20/100) × Custo Atual) + Custo Atual.</p>
+      <p><b>VALOR_TEMPORARIO</b> = ((20/100) × Custo Atual) + Custo Atual,
+        com arredondamento 99 normal.</p>
+      <ul>
+        <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
+        <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
+      </ul>`,
+  },
+  {
+    numero: '05',
+    titulo: 'Regra 05 — Produto da categoria HORTIFRUTI',
+    corpo: `
+      <p><b>SUGESTÃO DIFERENÇA</b>:</p>
+      <ul>
+        <li>Se MARGEM PRATICADA &gt; 0 → ((MARGEM PRATICADA / 100) × Custo Atual) + Custo Atual;</li>
+        <li>Senão, se MARGEM ALVO &gt; 0 → ((MARGEM ALVO / 100) × Custo Atual) + Custo Atual;</li>
+        <li>Senão → ((45/100) × Custo Atual) + Custo Atual.</li>
+      </ul>
+      <p><b>VALOR_TEMPORARIO</b> = mesmo cálculo da SUGESTÃO DIFERENÇA,
+        com arredondamento 99 normal.</p>
+      <ul>
+        <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
+        <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
+      </ul>`,
+  },
+  {
+    numero: '06',
+    titulo: 'Regra 06 — Produto do Produtos por Fornecedor 385 - PEPSICO DO BRASIL LTDA',
+    corpo: `
+      <p><b>SUGESTÃO DIFERENÇA</b>:</p>
+      <ul>
+        <li>Se MARGEM PRATICADA &gt; 0 → ((MARGEM PRATICADA / 100) × Custo Atual) + Custo Atual;</li>
+        <li>Senão, se MARGEM ALVO &gt; 0 → ((MARGEM ALVO / 100) × Custo Atual) + Custo Atual;</li>
+        <li>Senão → ((45/100) × Custo Atual) + Custo Atual.</li>
+      </ul>
+      <p><b>VALOR_TEMPORARIO</b> = mesmo cálculo da SUGESTÃO DIFERENÇA,
+        com arredondamento 99 normal.</p>
+      <ul>
+        <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
+        <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
+      </ul>`,
+  },
+  {
+    numero: '07',
+    titulo: 'Regra 07 — Se não for aplicada nenhuma regra anterior',
+    corpo: `
+      <p><b>SUGESTÃO DIFERENÇA</b>:</p>
+      <ul>
+        <li>Se MARGEM ALVO &gt; 0 → ((MARGEM ALVO / 100) × Custo Atual) + Custo Atual;</li>
+        <li>Senão, se MARGEM PRATICADA &gt; 0 → ((MARGEM PRATICADA / 100) × Custo Atual) + Custo Atual;</li>
+        <li>Senão → ((45/100) × Custo Atual) + Custo Atual.</li>
+      </ul>
+      <p><b>VALOR_TEMPORARIO</b> = mesmo cálculo da SUGESTÃO DIFERENÇA,
+        com arredondamento 99 normal.</p>
+      <ul>
+        <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
+        <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
+      </ul>`,
+  },
+];
+
+const REGRAS_OBSERVACOES = `
+  <ul>
+    <li>As regras são avaliadas na ordem <b>01 → 07</b> e vale a <b>primeira regra
+      que se aplicar</b> ao produto. A primeira coluna da tabela (REGRA) mostra o
+      número da regra aplicada na linha.</li>
+    <li><b>MARGEM PRATICADA e MARGEM ALVO estão em percentual</b> (ex.: 10,92 = 10,92%).
+      Por isso, nas fórmulas, a margem é dividida por 100: (MARGEM / 100).</li>
+    <li><b>Arredondamento 99 normal</b> no VALOR_TEMPORARIO das regras 02 a 07:
+      arredonda para o valor terminado em ,99 mais próximo (ex.: 3,39 vira 2,99;
+      3,60 vira 3,99). Na regra 01 o preço tabelado é usado como está, sem arredondar.</li>
+    <li><b>NOVO PREÇO = 0,00</b> significa "manter o preço on-line atual" (sem alteração),
+      fundo verde claro. Nos demais casos, fundo bege. A SUGESTÃO DIFERENÇA usa as
+      mesmas cores.</li>
+    <li>Se o <b>CUSTO ATUAL for zero ou vazio</b>, NOVO PREÇO e SUGESTÃO DIFERENÇA
+      mostram "—" (não é possível calcular) e nenhuma regra é aplicada.</li>
+  </ul>`;
+
 export async function render(raiz, ctx) {
   ctx.setTitulo('Análise de Alteração de Preço');
 
@@ -205,6 +329,14 @@ export async function render(raiz, ctx) {
   let ocupado = false;
 
   raiz.innerHTML = `
+    <div class="abas-filtro" role="tablist" style="margin-bottom:16px">
+      <button type="button" class="aba-filtro ativa" data-aba-principal="analise"
+        role="tab" aria-selected="true">Análise de Preço</button>
+      <button type="button" class="aba-filtro" data-aba-principal="regras"
+        role="tab" aria-selected="false">Regras</button>
+    </div>
+
+    <div id="painel-analise">
     <div class="cartao" style="margin-bottom:16px">
       <div class="abas-filtro" role="tablist">
         <button type="button" class="aba-filtro ativa" data-aba="basicos"
@@ -305,6 +437,21 @@ export async function render(raiz, ctx) {
 
       <input type="file" id="arquivo" accept=".xlsx,.xls,.csv,.tsv,.txt" hidden>
       <div id="tabela"></div>
+    </div>
+    </div>
+
+    <div id="painel-regras" class="oculto">
+      <div class="cartao">
+        <div class="cartao-topo">
+          <h2>Regras do NOVO PREÇO e da SUGESTÃO DIFERENÇA</h2>
+        </div>
+        <div class="linha-acoes" style="flex-wrap:wrap;margin-bottom:14px">
+          <button type="button" class="botao-pequeno" data-regra="geral">Observações gerais</button>
+          ${REGRAS.map((r) => `<button type="button" class="botao-pequeno"
+            data-regra="${r.numero}">Regra ${r.numero}</button>`).join('')}
+        </div>
+        <div id="regra-conteudo"></div>
+      </div>
     </div>`;
 
   const alvo = raiz.querySelector('#tabela');
@@ -318,6 +465,43 @@ export async function render(raiz, ctx) {
   const campoData = raiz.querySelector('#filtro-data');
   const selVariacao = raiz.querySelector('#filtro-variacao');
   const selOrdenar = raiz.querySelector('#ordenar');
+
+  // ---------------------------------------------------------- abas principais
+  const painelAnalise = raiz.querySelector('#painel-analise');
+  const painelRegras = raiz.querySelector('#painel-regras');
+  const regraConteudo = raiz.querySelector('#regra-conteudo');
+
+  function mostrarRegra(chave) {
+    for (const b of raiz.querySelectorAll('[data-regra]')) {
+      const ativa = b.dataset.regra === chave;
+      b.classList.toggle('botao-primario', ativa);
+      b.classList.toggle('botao-pequeno', !ativa);
+    }
+    if (chave === 'geral') {
+      regraConteudo.innerHTML = `<h3>Observações gerais</h3>${REGRAS_OBSERVACOES}`;
+      return;
+    }
+    const regra = REGRAS.find((r) => r.numero === chave);
+    regraConteudo.innerHTML = regra ? `<h3>${ui.esc(regra.titulo)}</h3>${regra.corpo}` : '';
+  }
+
+  for (const b of raiz.querySelectorAll('[data-regra]')) {
+    b.addEventListener('click', () => mostrarRegra(b.dataset.regra));
+  }
+  mostrarRegra('geral');
+
+  for (const b of raiz.querySelectorAll('[data-aba-principal]')) {
+    b.addEventListener('click', () => {
+      const aba = b.dataset.abaPrincipal;
+      for (const outra of raiz.querySelectorAll('[data-aba-principal]')) {
+        const ativa = outra === b;
+        outra.classList.toggle('ativa', ativa);
+        outra.setAttribute('aria-selected', String(ativa));
+      }
+      painelAnalise.classList.toggle('oculto', aba !== 'analise');
+      painelRegras.classList.toggle('oculto', aba !== 'regras');
+    });
+  }
 
   // ---------------------------------------------------------------- dados
   async function carregar() {
