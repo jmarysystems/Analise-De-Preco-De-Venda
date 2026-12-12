@@ -40,12 +40,9 @@ jobs:
 
       - name: Enviar por e-mail
         env:
-          SMTP_HOST: ${{ secrets.SMTP_HOST }}
-          SMTP_PORT: ${{ secrets.SMTP_PORT }}
-          SMTP_USER: ${{ secrets.SMTP_USER }}
-          SMTP_PASS: ${{ secrets.SMTP_PASS }}
-          MAIL_TO: ${{ secrets.MAIL_TO }}
-          MAIL_CC: ${{ secrets.MAIL_CC }}
+          SMTP_USER: ${{ secrets.EMAIL_REMETENTE }}
+          SMTP_PASS: ${{ secrets.EMAIL_SENHA_APP }}
+          MAIL_TO: ${{ secrets.EMAIL_DESTINATARIO }}
         run: node tools/relatorio/enviar_email.mjs
 
       - name: Guardar o PDF como artefato (backup)
