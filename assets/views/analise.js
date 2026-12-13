@@ -338,6 +338,8 @@ export async function render(raiz, ctx) {
         role="tab" aria-selected="false">Categorias</button>
       <button type="button" class="aba-filtro" data-aba-principal="vendas"
         role="tab" aria-selected="false">Vendas</button>
+      <button type="button" class="aba-filtro" data-aba-principal="cadastro"
+        role="tab" aria-selected="false">Cadastro</button>
       <button type="button" class="aba-filtro" data-aba-principal="historico"
         role="tab" aria-selected="false">Histórico de Custos</button>
       <button type="button" id="alternar-filtros" title="Ocultar filtros"
@@ -465,6 +467,19 @@ export async function render(raiz, ctx) {
       </div>
     </div>
 
+    <div id="painel-cadastro" class="oculto">
+      <div class="cartao">
+        <div class="cartao-topo">
+          <h2>Cadastro</h2>
+          <span class="sub" id="cadastro-resumo"></span>
+        </div>
+        <div id="cadastro-conteudo" class="sub" style="padding:6px 2px">
+          Clique em uma linha da tabela Análise de alteração de preço para ver
+          o cadastro do produto por loja.
+        </div>
+      </div>
+    </div>
+
     <div id="painel-historico" class="oculto">
       <div class="cartao">
         <div class="cartao-topo">
@@ -496,6 +511,7 @@ export async function render(raiz, ctx) {
   const painelCategorias = raiz.querySelector('#painel-categorias');
   const painelVendas = raiz.querySelector('#painel-vendas');
   const painelHistorico = raiz.querySelector('#painel-historico');
+  const painelCadastro = raiz.querySelector('#painel-cadastro');
   const regraConteudo = raiz.querySelector('#regra-conteudo');
 
   function mostrarRegra(chave) {
@@ -528,6 +544,7 @@ export async function render(raiz, ctx) {
     painelCategorias.classList.toggle('oculto', aba !== 'categorias');
     painelVendas.classList.toggle('oculto', aba !== 'vendas');
     painelHistorico.classList.toggle('oculto', aba !== 'historico');
+    painelCadastro.classList.toggle('oculto', aba !== 'cadastro');
     // A seta só faz sentido na aba Análise de Preço (onde ficam os filtros).
     btnAlternarFiltros.style.display = aba === 'analise' ? '' : 'none';
   }
@@ -606,6 +623,141 @@ export async function render(raiz, ctx) {
     historicoTemMais = (data || []).length > TAMANHO;
     historicoLinhas = historicoLinhas.concat((data || []).slice(0, TAMANHO));
     desenharHistorico();
+  }
+
+  // ------------------------------------------- aba Cadastro
+  // Mesmos dados da aba Cadastro de Produtos por Estabelecimento: uma linha
+  // por loja (Loja | Preço On-Line | % Marckup Cadastro | % Margem Praticada),
+  // valores da análise mais recente do produto em cada loja; só a loja da
+  // linha clicada fica editável.
+  const cadastroConteudo = raiz.querySelector('#cadastro-conteudo');
+  const cadastroResumo = raiz.querySelector('#cadastro-resumo');
+  let cadastroAtual = null;
+
+  async function mostrarCadastro(tr) {
+    const sku = tr.dataset.sku;
+    const produtoId = tr.dataset.produto;
+    const lojaClicada = tr.dataset.loja;
+    const descricao = tr.dataset.descricao || '';
+    if (!sku) return;
+
+    cadastroResumo.textContent = `${sku} — ${descricao}`;
+    cadastroConteudo.classList.add('sub');
+    cadastroConteudo.innerHTML =
+      `Consultando cadastro de <b>${ui.esc(sku)} — ${ui.esc(descricao)}</b>…`;
+    cadastroAtual = null;
+
+    try {
+      let pid = produtoId;
+      if (!pid) {
+        const { data: produto } = await sb.from('produtos')
+          .select('id').eq('sku', sku).maybeSingle();
+        pid = produto?.id;
+      }
+      const { data: vinculos } = pid
+        ? await sb.from('produto_por_estabelecimento')
+          .select('id, loja_id, preco_online').eq('produto_id', pid)
+        : { data: [] };
+      const vinculoPorLoja = new Map((vinculos || []).map((v) => [v.loja_id, v]));
+
+      const linhasCadastro = await Promise.all(lojas.map(async (loja) => {
+        const { data } = await sb.from('preco_analises')
+          .select('id, margem_lucro, margem_praticada, data, criado_em')
+          .eq('loja_id', loja.id)
+          .eq('sku', sku)
+          .order('data', { ascending: false })
+          .order('criado_em', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        return { loja, linha: data || null, vinculo: vinculoPorLoja.get(loja.id) };
+      }));
+
+      const fmt = (v) => (v == null ? '—' : Number(v).toFixed(2).replace('.', ','));
+      cadastroConteudo.classList.remove('sub');
+      cadastroConteudo.innerHTML = `
+        <div style="display:grid;grid-template-columns:1.2fr 1fr 1fr 1fr;gap:12px;
+                    font-weight:600;margin-bottom:6px">
+          <span>Loja</span><span>Preço On-Line (R$)</span>
+          <span>% Marckup Cadastro</span><span>% Margem Praticada</span>
+        </div>
+        ${linhasCadastro.map(({ loja, linha, vinculo }) => {
+          const selecionada = loja.id === lojaClicada;
+          const editavel = selecionada && linha;
+          const estilo = editavel ? 'font-weight:600'
+            : 'background:#f1f5f9;font-weight:600';
+          const estiloPreco = selecionada && vinculo ? 'font-weight:600'
+            : 'background:#f1f5f9;font-weight:600';
+          return `<div style="display:grid;grid-template-columns:1.2fr 1fr 1fr 1fr;
+                      gap:12px;align-items:center;margin-bottom:8px">
+            <span>${ui.esc(loja.nome)}${selecionada ? ' (selecionada)' : ''}</span>
+            <input ${selecionada && vinculo
+              ? 'id="cad-preco-online" type="number" step="0.01"'
+              : 'type="text" readonly'}
+                   value="${fmt(vinculo?.preco_online)}" style="${estiloPreco}">
+            <input ${editavel ? 'id="cad-marckup" type="number" step="0.01"'
+                              : 'type="text" readonly'}
+                   value="${fmt(linha?.margem_lucro)}" style="${estilo}">
+            <input ${editavel ? 'id="cad-margem" type="number" step="0.01"'
+                              : 'type="text" readonly'}
+                   value="${fmt(linha?.margem_praticada)}" style="${estilo}">
+          </div>`;
+        }).join('')}
+        <p class="sub" style="margin-top:10px">Valores da linha mais recente da
+          Análise de Preço de Venda para este produto em cada loja.
+          Só a loja selecionada pode ser editada.</p>
+        <div style="margin-top:12px">
+          <button type="button" class="botao-primario" id="cadastro-salvar">Salvar</button>
+        </div>`;
+
+      const daLoja = linhasCadastro.find(({ loja }) => loja.id === lojaClicada);
+      cadastroAtual = daLoja
+        ? { analiseId: daLoja.linha?.id || null,
+            vinculoId: daLoja.vinculo?.id || null,
+            marckup: daLoja.linha?.margem_lucro,
+            margem: daLoja.linha?.margem_praticada,
+            precoOnline: daLoja.vinculo?.preco_online }
+        : null;
+
+      cadastroConteudo.querySelector('#cadastro-salvar')
+        .addEventListener('click', async (ev) => {
+          if (!cadastroAtual) return;
+          const botao = ev.target;
+          botao.disabled = true;
+          try {
+            const preco = Number(
+              cadastroConteudo.querySelector('#cad-preco-online')?.value);
+            if (cadastroAtual.vinculoId && Number.isFinite(preco)
+                && preco !== Number(cadastroAtual.precoOnline)) {
+              await atualizar('produto_por_estabelecimento',
+                cadastroAtual.vinculoId, { preco_online: preco });
+              cadastroAtual.precoOnline = preco;
+            }
+            const marckup = Number(
+              cadastroConteudo.querySelector('#cad-marckup')?.value);
+            const margem = Number(
+              cadastroConteudo.querySelector('#cad-margem')?.value);
+            const mudou = (Number.isFinite(marckup)
+                && marckup !== Number(cadastroAtual.marckup))
+              || (Number.isFinite(margem)
+                && margem !== Number(cadastroAtual.margem));
+            if (cadastroAtual.analiseId && mudou) {
+              await atualizar('preco_analises', cadastroAtual.analiseId, {
+                margem_lucro: marckup, margem_praticada: margem,
+              });
+              cadastroAtual.marckup = marckup;
+              cadastroAtual.margem = margem;
+            }
+            ui.toast('Cadastro atualizado.');
+          } catch (erro) {
+            ui.toast(erro.message, 'erro');
+          } finally {
+            botao.disabled = false;
+          }
+        });
+    } catch (erro) {
+      cadastroConteudo.innerHTML =
+        `<span style="color:#b3261e">${ui.esc(erro.message)}</span>`;
+    }
   }
 
   async function mostrarHistorico(tr) {
@@ -1311,6 +1463,7 @@ export async function render(raiz, ctx) {
         if (ev.target.closest('button')) return;
         mostrarCategorias(tr);
         mostrarVendas(tr);
+        mostrarCadastro(tr);
         mostrarHistorico(tr);
       });
     }
