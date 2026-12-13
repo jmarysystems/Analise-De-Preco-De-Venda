@@ -3,7 +3,7 @@ name: Relatório diário de análise de preços
 on:
   schedule:
     # 06:00 em America/Sao_Paulo (UTC-3) = 09:00 UTC
-    - cron: '0 9 * * *'
+    - cron: '47 8 * * *'
   workflow_dispatch:
     inputs:
       data:
