@@ -1,5 +1,5 @@
 // Análise de Alteração de Preço de Venda.
-import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261205i';
+import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261213c';
 import * as ui from '../ui.js?v=20261205i';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
