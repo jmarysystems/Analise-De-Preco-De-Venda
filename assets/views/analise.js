@@ -632,7 +632,6 @@ export async function render(raiz, ctx) {
   // linha clicada fica editável.
   const cadastroConteudo = raiz.querySelector('#cadastro-conteudo');
   const cadastroResumo = raiz.querySelector('#cadastro-resumo');
-  let cadastroAtual = null;
 
   async function mostrarCadastro(tr) {
     const sku = tr.dataset.sku;
@@ -645,7 +644,6 @@ export async function render(raiz, ctx) {
     cadastroConteudo.classList.add('sub');
     cadastroConteudo.innerHTML =
       `Consultando cadastro de <b>${ui.esc(sku)} — ${ui.esc(descricao)}</b>…`;
-    cadastroAtual = null;
 
     try {
       let pid = produtoId;
@@ -682,78 +680,22 @@ export async function render(raiz, ctx) {
         </div>
         ${linhasCadastro.map(({ loja, linha, vinculo }) => {
           const selecionada = loja.id === lojaClicada;
-          const editavel = selecionada && linha;
-          const estilo = editavel ? 'font-weight:600'
-            : 'background:#f1f5f9;font-weight:600';
-          const estiloPreco = selecionada && vinculo ? 'font-weight:600'
-            : 'background:#f1f5f9;font-weight:600';
+          const estilo = 'background:#f1f5f9;font-weight:600';
+          const estiloPreco = estilo;
           return `<div style="display:grid;grid-template-columns:1.2fr 1fr 1fr 1fr;
                       gap:12px;align-items:center;margin-bottom:8px">
             <span>${ui.esc(loja.nome)}${selecionada ? ' (selecionada)' : ''}</span>
-            <input ${selecionada && vinculo
-              ? 'id="cad-preco-online" type="number" step="0.01"'
-              : 'type="text" readonly'}
+            <input type="text" readonly
                    value="${fmt(vinculo?.preco_online)}" style="${estiloPreco}">
-            <input ${editavel ? 'id="cad-marckup" type="number" step="0.01"'
-                              : 'type="text" readonly'}
+            <input type="text" readonly
                    value="${fmt(linha?.margem_lucro)}" style="${estilo}">
-            <input ${editavel ? 'id="cad-margem" type="number" step="0.01"'
-                              : 'type="text" readonly'}
+            <input type="text" readonly
                    value="${fmt(linha?.margem_praticada)}" style="${estilo}">
           </div>`;
         }).join('')}
         <p class="sub" style="margin-top:10px">Valores da linha mais recente da
-          Análise de Preço de Venda para este produto em cada loja.
-          Só a loja selecionada pode ser editada.</p>
-        <div style="margin-top:12px">
-          <button type="button" class="botao-primario" id="cadastro-salvar">Salvar</button>
-        </div>`;
+          Análise de Preço de Venda para este produto em cada loja.</p>`;
 
-      const daLoja = linhasCadastro.find(({ loja }) => loja.id === lojaClicada);
-      cadastroAtual = daLoja
-        ? { analiseId: daLoja.linha?.id || null,
-            vinculoId: daLoja.vinculo?.id || null,
-            marckup: daLoja.linha?.margem_lucro,
-            margem: daLoja.linha?.margem_praticada,
-            precoOnline: daLoja.vinculo?.preco_online }
-        : null;
-
-      cadastroConteudo.querySelector('#cadastro-salvar')
-        .addEventListener('click', async (ev) => {
-          if (!cadastroAtual) return;
-          const botao = ev.target;
-          botao.disabled = true;
-          try {
-            const preco = Number(
-              cadastroConteudo.querySelector('#cad-preco-online')?.value);
-            if (cadastroAtual.vinculoId && Number.isFinite(preco)
-                && preco !== Number(cadastroAtual.precoOnline)) {
-              await atualizar('produto_por_estabelecimento',
-                cadastroAtual.vinculoId, { preco_online: preco });
-              cadastroAtual.precoOnline = preco;
-            }
-            const marckup = Number(
-              cadastroConteudo.querySelector('#cad-marckup')?.value);
-            const margem = Number(
-              cadastroConteudo.querySelector('#cad-margem')?.value);
-            const mudou = (Number.isFinite(marckup)
-                && marckup !== Number(cadastroAtual.marckup))
-              || (Number.isFinite(margem)
-                && margem !== Number(cadastroAtual.margem));
-            if (cadastroAtual.analiseId && mudou) {
-              await atualizar('preco_analises', cadastroAtual.analiseId, {
-                margem_lucro: marckup, margem_praticada: margem,
-              });
-              cadastroAtual.marckup = marckup;
-              cadastroAtual.margem = margem;
-            }
-            ui.toast('Cadastro atualizado.');
-          } catch (erro) {
-            ui.toast(erro.message, 'erro');
-          } finally {
-            botao.disabled = false;
-          }
-        });
     } catch (erro) {
       cadastroConteudo.innerHTML =
         `<span style="color:#b3261e">${ui.esc(erro.message)}</span>`;
