@@ -1293,7 +1293,11 @@ export async function render(raiz, ctx) {
       const porLoja = lojas.map((loja) => {
         const v = ppe.find((x) => x.loja_id === loja.id) || {};
         const estoque = num(v.estoque);
-        const custo = num(v.custo_reposicao) || num(v.custo_ultima_compra);
+        // custo da ultima entrada (custo_atual mais recente da loja);
+        // sem entrada, cai para custo reposicao/ultima compra
+        const ultimaNota = notas.find((n) => n.loja_id === loja.id && num(n.custo_atual) > 0);
+        const custo = ultimaNota ? num(ultimaNota.custo_atual)
+          : num(v.custo_reposicao) || num(v.custo_ultima_compra);
         const preco = num(v.preco_online);
         const media = (giro.get(loja.id) || 0) / 91;
         const cobertura = media > 0 ? estoque / media : null;
