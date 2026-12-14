@@ -656,7 +656,7 @@ export async function render(raiz, ctx) {
       }
       const { data: vinculos } = pid
         ? await sb.from('produto_por_estabelecimento')
-          .select('id, loja_id, preco_online').eq('produto_id', pid)
+          .select('id, loja_id, preco_online, estoque').eq('produto_id', pid)
         : { data: [] };
       const vinculoPorLoja = new Map((vinculos || []).map((v) => [v.loja_id, v]));
 
@@ -675,9 +675,9 @@ export async function render(raiz, ctx) {
       const fmt = (v) => (v == null ? '—' : Number(v).toFixed(2).replace('.', ','));
       cadastroConteudo.classList.remove('sub');
       cadastroConteudo.innerHTML = `
-        <div style="display:grid;grid-template-columns:1.2fr 1fr 1fr 1fr 1fr;gap:12px;
+        <div style="display:grid;grid-template-columns:1.2fr 1fr 1fr 1fr 1fr 1fr;gap:12px;
                     font-weight:600;margin-bottom:6px">
-          <span>Loja</span><span>Preço de Custo (R$)</span>
+          <span>Loja</span><span>Estoque</span><span>Preço de Custo (R$)</span>
           <span>Preço On-Line (R$)</span>
           <span>% Marckup Cadastro</span><span>% Margem Praticada</span>
         </div>
@@ -685,9 +685,11 @@ export async function render(raiz, ctx) {
           const selecionada = loja.id === lojaClicada;
           const estilo = 'background:#f1f5f9;font-weight:600';
           const estiloPreco = estilo;
-          return `<div style="display:grid;grid-template-columns:1.2fr 1fr 1fr 1fr 1fr;
+          return `<div style="display:grid;grid-template-columns:1.2fr 1fr 1fr 1fr 1fr 1fr;
                       gap:12px;align-items:center;margin-bottom:8px">
             <span>${ui.esc(loja.nome)}${selecionada ? ' (selecionada)' : ''}</span>
+            <input type="text" readonly
+                   value="${vinculo?.estoque == null ? '—' : Number(vinculo.estoque).toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })}" style="${estilo}">
             <input type="text" readonly
                    value="${fmt(linha?.custo_atual)}" style="${estilo}">
             <input type="text" readonly
