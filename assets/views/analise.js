@@ -627,7 +627,8 @@ export async function render(raiz, ctx) {
 
   // ------------------------------------------- aba Cadastro
   // Mesmos dados da aba Cadastro de Produtos por Estabelecimento: uma linha
-  // por loja (Loja | Preço On-Line | % Marckup Cadastro | % Margem Praticada),
+  // por loja (Loja | Preço de Custo = custo_atual mais recente | Preço On-Line
+  // | % Marckup Cadastro | % Margem Praticada),
   // valores da análise mais recente do produto em cada loja; só a loja da
   // linha clicada fica editável.
   const cadastroConteudo = raiz.querySelector('#cadastro-conteudo');
@@ -660,7 +661,7 @@ export async function render(raiz, ctx) {
 
       const linhasCadastro = await Promise.all(lojas.map(async (loja) => {
         const { data } = await sb.from('preco_analises')
-          .select('id, margem_lucro, margem_praticada, data, criado_em')
+          .select('id, custo_atual, margem_lucro, margem_praticada, data, criado_em')
           .eq('loja_id', loja.id)
           .eq('sku', sku)
           .order('data', { ascending: false })
@@ -673,18 +674,21 @@ export async function render(raiz, ctx) {
       const fmt = (v) => (v == null ? '—' : Number(v).toFixed(2).replace('.', ','));
       cadastroConteudo.classList.remove('sub');
       cadastroConteudo.innerHTML = `
-        <div style="display:grid;grid-template-columns:1.2fr 1fr 1fr 1fr;gap:12px;
+        <div style="display:grid;grid-template-columns:1.2fr 1fr 1fr 1fr 1fr;gap:12px;
                     font-weight:600;margin-bottom:6px">
-          <span>Loja</span><span>Preço On-Line (R$)</span>
+          <span>Loja</span><span>Preço de Custo (R$)</span>
+          <span>Preço On-Line (R$)</span>
           <span>% Marckup Cadastro</span><span>% Margem Praticada</span>
         </div>
         ${linhasCadastro.map(({ loja, linha, vinculo }) => {
           const selecionada = loja.id === lojaClicada;
           const estilo = 'background:#f1f5f9;font-weight:600';
           const estiloPreco = estilo;
-          return `<div style="display:grid;grid-template-columns:1.2fr 1fr 1fr 1fr;
+          return `<div style="display:grid;grid-template-columns:1.2fr 1fr 1fr 1fr 1fr;
                       gap:12px;align-items:center;margin-bottom:8px">
             <span>${ui.esc(loja.nome)}${selecionada ? ' (selecionada)' : ''}</span>
+            <input type="text" readonly
+                   value="${fmt(linha?.custo_atual)}" style="${estilo}">
             <input type="text" readonly
                    value="${fmt(vinculo?.preco_online)}" style="${estiloPreco}">
             <input type="text" readonly
