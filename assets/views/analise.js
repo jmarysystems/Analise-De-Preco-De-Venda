@@ -2097,8 +2097,23 @@ export async function render(raiz, ctx) {
         throw new Error(erro.message || `GitHub ${resposta.status}`);
       }
       const url = `https://www.jmarysystems.com.br/temporario/${nome}`;
-      ui.toast(`Resumo com ${lista.length} produto(s) publicado.`);
-      window.open(url, '_blank', 'noopener');
+      ui.toast(`Resumo com ${lista.length} produto(s) publicado. Aguardando o link…`);
+      // GitHub Pages leva alguns segundos para servir o arquivo novo;
+      // espera responder 200 antes de abrir (senão abre 404).
+      const limite = Date.now() + 180000;
+      while (Date.now() < limite) {
+        try {
+          const r = await fetch(`${url}?v=${Date.now()}`, { cache: 'no-store' });
+          if (r.ok) break;
+        } catch { /* ainda publicando */ }
+        await new Promise((ok) => { setTimeout(ok, 5000); });
+      }
+      // abre no visualizador do Google Drive (dá para abrir/salvar no Drive
+      // e manipular no Planilhas Google)
+      const drive = 'https://docs.google.com/viewer?url='
+        + `${encodeURIComponent(url)}&embedded=true`;
+      ui.toast(`Resumo com ${lista.length} produto(s) pronto.`);
+      window.open(drive, '_blank', 'noopener');
     } catch (erro) {
       ui.toast(erro.message, 'erro');
     } finally {
