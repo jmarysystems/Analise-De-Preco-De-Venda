@@ -337,7 +337,7 @@ export async function render(raiz, ctx) {
       <button type="button" class="aba-filtro" data-aba-principal="categorias"
         role="tab" aria-selected="false">Categorias</button>
       <button type="button" class="aba-filtro" data-aba-principal="vendas"
-        role="tab" aria-selected="false">Vendas</button>
+        role="tab" aria-selected="false">Resumo</button>
       <button type="button" class="aba-filtro" data-aba-principal="cadastro"
         role="tab" aria-selected="false">Cadastro</button>
       <button type="button" class="aba-filtro" data-aba-principal="historico"
@@ -459,7 +459,7 @@ export async function render(raiz, ctx) {
 
     <div id="painel-vendas" class="oculto">
       <div class="cartao">
-        <div class="cartao-topo"><h2>Vendas</h2></div>
+        <div class="cartao-topo"><h2>Resumo</h2></div>
         <div id="vendas-info" class="sub" style="padding:6px 2px">
           Clique em uma linha da tabela Análise de alteração de preço para ver
           o estoque atual e as vendas mês a mês do produto.
@@ -1227,31 +1227,28 @@ export async function render(raiz, ctx) {
     'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 
   /**
-   * Aba Vendas: últimos 12 meses (mês atual para trás) no formato da tela
-   * "Estoque Atual e Quantidade Vendida por Mês" do Produtos por
-   * Estabelecimento (tabela produto_estoque_vendas_mensais), com
-   * Total Período e Média Período.
-   * As linhas de compra ficam sem dados: não há compras por mês no banco
-   * (nem em preco_analises, nem nos XMLs de NF).
+   * Aba Resumo: apresentação do produto estilo dashboard.
+   * KPIs, rosca de estoque por loja, tabela por loja (estoque, custo,
+   * preço, cobertura, situação/oportunidade), compra x venda mês a mês
+   * (compra das notas em preco_analises: qtd_nf_entrada/valor_compra;
+   * venda de produto_vendas_mensais) e oportunidades (transferir, excesso,
+   * ruptura, preço <= custo). Giro: venda set–nov/2026 ÷ 91 dias;
+   * excesso > 45 dias, ruptura < 5 dias.
    */
   async function mostrarVendas(tr) {
-    const alvoVendas = raiz.querySelector('#vendas-info');
-    if (!alvoVendas) return;
-
+    const alvo = raiz.querySelector('#vendas-info');
+    if (!alvo) return;
     const produtoId = tr.dataset.produto;
-    const lojaId = tr.dataset.loja;
+    const lojaClicada = tr.dataset.loja;
+    const sku = tr.dataset.sku;
     const descricao = tr.dataset.descricao || '';
-
-    alvoVendas.innerHTML = 'Consultando…';
-
+    alvo.innerHTML = 'Consultando…';
     try {
-      if (!produtoId || !lojaId) {
-        alvoVendas.innerHTML = `<b>${ui.esc(descricao)}</b><br>
-          <span style="color:#b45309">Produto não vinculado ao cadastro — sem dados de venda.</span>`;
+      if (!produtoId || !sku) {
+        alvo.innerHTML = `<b>${ui.esc(descricao)}</b><br>
+          <span style="color:#b45309">Produto não vinculado ao cadastro — sem resumo.</span>`;
         return;
       }
-
-      // últimos 12 meses, do mês atual para trás
       const hoje = new Date();
       const janela = [];
       for (let i = 0; i < 12; i++) {
@@ -1259,86 +1256,223 @@ export async function render(raiz, ctx) {
         janela.push({ ano: d.getFullYear(), mes: d.getMonth() + 1 });
       }
       const anos = [...new Set(janela.map((m) => m.ano))];
+      const [ppeResp, vendasResp, notasResp, produtoResp] = await Promise.all([
+        sb.from('produto_por_estabelecimento')
+          .select('loja_id, estoque, preco_online, custo_reposicao, custo_ultima_compra')
+          .eq('produto_id', produtoId),
+        sb.from('produto_vendas_mensais')
+          .select('loja_id, ano, mes, quantidade, valor_venda')
+          .eq('produto_id', produtoId).in('ano', anos),
+        sb.from('preco_analises')
+          .select('loja_id, data, qtd_nf_entrada, valor_compra, custo_atual')
+          .eq('sku', sku).order('data', { ascending: false }).limit(1000),
+        sb.from('produtos').select('sku, descricao, unidade, ean')
+          .eq('id', produtoId).maybeSingle(),
+      ]);
+      const ppe = ppeResp.data || [];
+      const vendas = vendasResp.data || [];
+      const notas = notasResp.data || [];
+      const produto = produtoResp.data || {};
+      const num = (v) => Number(v) || 0;
+      const brl = (v) => num(v).toLocaleString('pt-BR',
+        { style: 'currency', currency: 'BRL' });
+      const nu = (v, d = 0) => num(v).toLocaleString('pt-BR',
+        { minimumFractionDigits: d, maximumFractionDigits: d });
+      const cobFmt = (c) => (c == null ? 'sem giro' : c > 999 ? '>999 d' : `${nu(c)} d`);
 
-      // agregado mensal (mesma fonte da tela mensal do PPE)
-      const { data: agregado } = await sb.from('produto_estoque_vendas_mensais')
-        .select('ano, sku, descricao, unidade, estoque, total_ano, ' +
-          Array.from({ length: 12 }, (_, i) => `mes_${String(i + 1).padStart(2, '0')}`).join(', '))
-        .eq('loja_id', lojaId)
-        .eq('produto_id', produtoId)
-        .in('ano', anos);
-
-      if (!agregado || !agregado.length) {
-        alvoVendas.innerHTML = `<b>${ui.esc(descricao)}</b><br>
-          <span style="color:#b45309">Sem registro de estoque/vendas para este produto nesta loja.</span>`;
-        return;
+      // giro set–nov/2026 por loja
+      const giro = new Map();
+      for (const v of vendas) {
+        if (v.ano === 2026 && v.mes >= 9 && v.mes <= 11) {
+          giro.set(v.loja_id, (giro.get(v.loja_id) || 0) + num(v.quantidade));
+        }
       }
-
-      // valor de venda por mês (tabela detalhada; pode ser nulo nos meses antigos)
-      const { data: vendas } = await sb.from('produto_vendas_mensais')
-        .select('ano, mes, valor_venda')
-        .eq('loja_id', lojaId)
-        .eq('produto_id', produtoId)
-        .in('ano', anos);
-      const mapaValor = new Map((vendas || [])
-        .map((v) => [`${v.ano}-${v.mes}`, Number(v.valor_venda) || 0]));
-
-      const porAno = new Map(agregado.map((a) => [a.ano, a]));
-      const atual = porAno.get(hoje.getFullYear()) || agregado[0];
-      const qtd = janela.map(({ ano, mes }) => {
-        const linha = porAno.get(ano);
-        if (!linha) return 0;
-        return Number(linha[`mes_${String(mes).padStart(2, '0')}`]) || 0;
+      const porLoja = lojas.map((loja) => {
+        const v = ppe.find((x) => x.loja_id === loja.id) || {};
+        const estoque = num(v.estoque);
+        const custo = num(v.custo_reposicao) || num(v.custo_ultima_compra);
+        const preco = num(v.preco_online);
+        const media = (giro.get(loja.id) || 0) / 91;
+        const cobertura = media > 0 ? estoque / media : null;
+        let situacao = 'Saudável', cor = '#059669';
+        if (estoque < 0) { situacao = 'Estoque negativo'; cor = '#dc2626'; }
+        else if (cobertura != null && cobertura < 5) { situacao = 'Ruptura'; cor = '#dc2626'; }
+        else if (cobertura != null && cobertura > 45) { situacao = 'Excesso'; cor = '#d97706'; }
+        else if (media <= 0 && estoque > 0) { situacao = 'Sem giro'; cor = '#64748b'; }
+        return { loja, estoque, custo, preco, media, cobertura,
+          valorEstoque: Math.max(estoque, 0) * custo, situacao, cor,
+          margem: preco > 0 && custo > 0 ? (preco - custo) / preco * 100 : null };
       });
-      const valor = janela.map(({ ano, mes }) => mapaValor.get(`${ano}-${mes}`) || 0);
+      const totalEstoque = porLoja.reduce((s, l) => s + l.estoque, 0);
+      const totalValor = porLoja.reduce((s, l) => s + l.valorEstoque, 0);
+      const mediaTotal = porLoja.reduce((s, l) => s + l.media, 0);
+      const clicada = porLoja.find((l) => l.loja.id === lojaClicada) || porLoja[0];
 
-      const mediaDiaria = (Number(atual.total_ano) || 0) / 365;
+      // oportunidades
+      const oportunidades = [];
+      const origens = porLoja.filter((l) => l.cobertura != null && l.cobertura > 45);
+      const destinos = porLoja.filter((l) => l.cobertura != null && l.cobertura < 5);
+      for (const d of destinos) {
+        const necessidade = d.media * 5 - d.estoque;
+        const origem = origens.filter((o) => o.loja.id !== d.loja.id)
+          .sort((a, b) => (b.estoque - b.media * 30) - (a.estoque - a.media * 30))[0];
+        if (origem) {
+          const qtd = Math.min(necessidade, origem.estoque - origem.media * 30);
+          if (qtd > 0) oportunidades.push(
+            `Transferir ${nu(qtd, 3)} un de ${origem.loja.nome} (excesso, ${cobFmt(origem.cobertura)}) para ${d.loja.nome} (ruptura, ${cobFmt(d.cobertura)}) — resolve sem comprar.`);
+        } else {
+          oportunidades.push(
+            `Comprar ${nu(necessidade, 3)} un para ${d.loja.nome} (ruptura, ${cobFmt(d.cobertura)}; sem excesso em outra loja) — ${brl(necessidade * d.custo)} a custo.`);
+        }
+      }
+      for (const o of origens) {
+        if (!destinos.length) oportunidades.push(
+          `${o.loja.nome} em excesso: ${nu(o.estoque, 3)} un, ${cobFmt(o.cobertura)} de cobertura, ${brl((o.estoque - o.media * 45) * o.custo)} parados acima de 45 dias.`);
+      }
+      for (const l of porLoja) {
+        if (l.estoque < 0) oportunidades.push(
+          `${l.loja.nome} com estoque negativo (${nu(l.estoque, 3)} un) — conferir entrada/baixa.`);
+        if (l.preco > 0 && l.custo > 0 && l.preco <= l.custo) oportunidades.push(
+          `${l.loja.nome} vendendo no custo ou abaixo: preço ${brl(l.preco)} x custo ${brl(l.custo)} (margem ${nu(l.margem, 2)}%).`);
+        if (l.preco <= 0 && l.estoque > 0) oportunidades.push(
+          `${l.loja.nome} sem preço de venda com ${nu(l.estoque, 3)} un em estoque.`);
+        if (l.media <= 0 && l.estoque > 0) oportunidades.push(
+          `${l.loja.nome} sem giro set–nov com ${nu(l.estoque, 3)} un (${brl(l.valorEstoque)}) parados.`);
+      }
+      if (!oportunidades.length) oportunidades.push(
+        'Nenhuma oportunidade imediata: cobertura saudável nas lojas, sem excesso, ruptura ou preço no custo.');
 
-      const fmtQtd = (v) => v.toLocaleString('pt-BR',
-        { minimumFractionDigits: 3, maximumFractionDigits: 3 });
-      const fmtValor = (v) => v.toLocaleString('pt-BR',
-        { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
+      // compra x venda por mês (todas as lojas)
+      const compraQtd = new Map(), compraValor = new Map();
+      for (const n of notas) {
+        const d = new Date(`${n.data}T00:00:00`);
+        const k = `${d.getFullYear()}-${d.getMonth() + 1}`;
+        compraQtd.set(k, (compraQtd.get(k) || 0) + num(n.qtd_nf_entrada));
+        compraValor.set(k, (compraValor.get(k) || 0) + num(n.valor_compra));
+      }
+      const vendaQtd = new Map(), vendaValor = new Map();
+      for (const v of vendas) {
+        const k = `${v.ano}-${v.mes}`;
+        vendaQtd.set(k, (vendaQtd.get(k) || 0) + num(v.quantidade));
+        vendaValor.set(k, (vendaValor.get(k) || 0) + num(v.valor_venda));
+      }
+      const serie = (mapa) => janela.map(({ ano, mes }) => mapa.get(`${ano}-${mes}`) || 0);
       const linhaTabela = (rotulo, valores, fmt) => {
-        const validos = valores.filter((v) => v !== null && v !== undefined);
-        const total = validos.reduce((s, v) => s + v, 0);
-        const cel = (v) => (v === null || v === undefined)
-          ? '<td class="num zero-mensal">—</td>'
-          : `<td class="num ${v ? '' : 'zero-mensal'}">${fmt(v)}</td>`;
-        const totalCel = validos.length === valores.length
-          ? `<td class="num"><b>${fmt(total)}</b></td>`
-            + `<td class="num"><b>${fmt(total / valores.length)}</b></td>`
-          : '<td class="num zero-mensal">—</td><td class="num zero-mensal">—</td>';
+        const total = valores.reduce((s, v) => s + v, 0);
         return `<tr><td style="text-align:left;white-space:nowrap">${rotulo}</td>`
-          + `${valores.map(cel).join('')}${totalCel}</tr>`;
+          + valores.map((v) => `<td class="num ${v ? '' : 'zero-mensal'}">${fmt(v)}</td>`).join('')
+          + `<td class="num"><b>${fmt(total)}</b></td>`
+          + `<td class="num"><b>${fmt(total / valores.length)}</b></td></tr>`;
       };
+      const fmtQtd = (v) => nu(v, 3);
+      const fmtValor = (v) => nu(v, 2);
 
-      alvoVendas.innerHTML = `
-        <div style="margin-bottom:6px">
-          <b>${ui.esc(atual.sku)} — ${ui.esc(atual.descricao || descricao)}</b>
-          <span class="sub"> · ${ui.esc(atual.unidade || '')} · Estoque atual: ${fmtQtd(Number(atual.estoque) || 0)} · Venda média diária: ${fmtQtd(mediaDiaria)}</span>
+      // rosca estoque a custo por loja
+      const CORES = ['#2563eb', '#7c3aed', '#0891b2', '#d97706'];
+      let off = 0;
+      const segs = porLoja.map((l, idx) => {
+        const p = totalValor > 0 ? l.valorEstoque / totalValor * 100 : 0;
+        const seg = p > 0 ? `<circle cx="21" cy="21" r="15.915" fill="none"
+          stroke="${CORES[idx % 4]}" stroke-width="6"
+          stroke-dasharray="${Math.max(p - 0.4, 0.1)} ${100 - p + 0.4}"
+          stroke-dashoffset="${25 - off}"><title>${ui.esc(l.loja.nome)}: ${nu(p, 1)}%</title></circle>` : '';
+        off += p;
+        return seg;
+      }).join('');
+
+      const kpi = (rotulo, valor, sub, hl) => `<div style="flex:1;min-width:150px;
+        border:1px solid #e2e8f0;border-radius:14px;padding:14px;
+        ${hl ? 'background:linear-gradient(135deg,#2563eb,#7c3aed);color:#fff;border:0' : 'background:#fff'}">
+        <div style="font-size:11px;text-transform:uppercase;letter-spacing:.04em;opacity:.75">${rotulo}</div>
+        <div style="font-size:22px;font-weight:800;margin:4px 0">${valor}</div>
+        <div style="font-size:12px;opacity:.75">${sub}</div></div>`;
+
+      alvo.innerHTML = `
+        <div style="margin-bottom:10px">
+          <b style="font-size:16px">${ui.esc(produto.sku || sku)} — ${ui.esc(produto.descricao || descricao)}</b>
+          <span class="sub"> · ${ui.esc(produto.unidade || '')}${produto.ean ? ` · EAN ${ui.esc(produto.ean)}` : ''}</span>
         </div>
-        <div style="overflow:auto">
-          <table class="tabela-relatorio tabela-vendas">
-            <thead>
-              <tr>
-                <th></th>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px">
+          ${kpi('Estoque total', `${nu(totalEstoque, 3)} un`, 'somando as 4 lojas', false)}
+          ${kpi('Valor em estoque (custo)', brl(totalValor), 'estoque x custo por loja', true)}
+          ${kpi('Preço de venda', brl(clicada?.preco), ui.esc(clicada?.loja.nome || ''), false)}
+          ${kpi('Custo', brl(clicada?.custo), clicada?.margem != null ? `margem ${nu(clicada.margem, 2)}%` : 'sem margem', false)}
+          ${kpi('Cobertura', cobFmt(clicada?.cobertura), ui.esc(clicada?.loja.nome || ''), false)}
+          ${kpi('Venda média/dia', nu(mediaTotal, 3), 'set–nov/2026, 4 lojas', false)}
+        </div>
+        <div style="display:grid;grid-template-columns:minmax(260px,1fr) 2fr;gap:14px;margin-bottom:14px">
+          <div style="border:1px solid #e2e8f0;border-radius:14px;padding:16px;background:#fff">
+            <h3 style="margin:0 0 12px">Estoque a custo por loja</h3>
+            <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
+              <svg width="170" height="170" viewBox="0 0 42 42" role="img">
+                <circle cx="21" cy="21" r="15.915" fill="none" stroke="#e8edf5" stroke-width="6"/>${segs}
+                <text x="21" y="20.5" text-anchor="middle" font-size="3.2" font-weight="700" fill="#0f172a">${brl(totalValor)}</text>
+                <text x="21" y="25" text-anchor="middle" font-size="2.2" fill="#64748b">estoque a custo</text>
+              </svg>
+              <div style="display:grid;gap:8px;font-size:13px;flex:1;min-width:150px">
+                ${porLoja.map((l, idx) => `<div style="display:flex;gap:8px;align-items:center">
+                  <i style="width:12px;height:12px;border-radius:3px;background:${CORES[idx % 4]};display:inline-block"></i>
+                  ${ui.esc(l.loja.nome)}<b style="margin-left:auto">${totalValor > 0 ? nu(l.valorEstoque / totalValor * 100, 1) : '0,0'}%</b></div>`).join('')}
+              </div>
+            </div>
+          </div>
+          <div style="border:1px solid #e2e8f0;border-radius:14px;padding:16px;background:#fff;overflow-x:auto">
+            <h3 style="margin:0 0 12px">Produto por estabelecimento</h3>
+            <table class="tabela-relatorio">
+              <thead><tr><th>Loja</th><th class="num">Estoque</th>
+                <th class="num">Estoque a custo</th><th class="num">Custo</th>
+                <th class="num">Preço venda</th><th class="num">Margem</th>
+                <th class="num">Venda média/dia</th><th class="num">Cobertura</th>
+                <th>Situação</th></tr></thead>
+              <tbody>${porLoja.map((l) => `<tr>
+                <td>${ui.esc(l.loja.nome)}${l.loja.id === lojaClicada ? ' (selecionada)' : ''}</td>
+                <td class="num ${l.estoque < 0 ? '' : ''}" ${l.estoque < 0 ? 'style="color:#dc2626;font-weight:700"' : ''}>${nu(l.estoque, 3)}</td>
+                <td class="num">${brl(l.valorEstoque)}</td>
+                <td class="num">${brl(l.custo)}</td>
+                <td class="num">${brl(l.preco)}</td>
+                <td class="num">${l.margem == null ? '—' : `${nu(l.margem, 2)}%`}</td>
+                <td class="num">${nu(l.media, 3)}</td>
+                <td class="num">${cobFmt(l.cobertura)}</td>
+                <td style="color:${l.cor};font-weight:700">${l.situacao}</td></tr>`).join('')}
+              </tbody>
+              <tfoot><tr><td><b>Total</b></td>
+                <td class="num"><b>${nu(totalEstoque, 3)}</b></td>
+                <td class="num"><b>${brl(totalValor)}</b></td>
+                <td colspan="4"></td>
+                <td class="num"><b>${nu(mediaTotal, 3)}</b></td>
+                <td colspan="2"></td></tr></tfoot>
+            </table>
+          </div>
+        </div>
+        <div style="border:1px solid #e2e8f0;border-radius:14px;padding:16px;background:#fff;margin-bottom:14px">
+          <h3 style="margin:0 0 10px">Oportunidades</h3>
+          <ul style="margin:0;padding-left:18px;line-height:1.7">
+            ${oportunidades.map((o) => `<li>${ui.esc(o)}</li>`).join('')}
+          </ul>
+        </div>
+        <div style="border:1px solid #e2e8f0;border-radius:14px;padding:16px;background:#fff">
+          <h3 style="margin:0 0 12px">Compra x Venda por mês (4 lojas)</h3>
+          <div style="overflow:auto">
+            <table class="tabela-relatorio tabela-vendas">
+              <thead><tr><th></th>
                 ${janela.map(({ ano, mes }) => `<th class="num">${MESES_CURTOS[mes - 1]}/${ano}</th>`).join('')}
-                <th class="num">Total<br>Período</th>
-                <th class="num">Média<br>Período</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${linhaTabela('Quantidade de Compra', janela.map(() => null), fmtQtd)}
-              ${linhaTabela('Quantidade de Venda', qtd, fmtQtd)}
-              ${linhaTabela('Valor de Compra', janela.map(() => null), fmtValor)}
-              ${linhaTabela('Valor de Venda', valor, fmtValor)}
-            </tbody>
-          </table>
-        </div>
-        <div class="sub" style="margin-top:4px">Quantidade/Valor de Compra sem dados no Produtos por Estabelecimento — as compras por mês não são carregadas no sistema.</div>`;
+                <th class="num">Total<br>Período</th><th class="num">Média<br>Período</th>
+              </tr></thead>
+              <tbody>
+                ${linhaTabela('Quantidade de Compra', serie(compraQtd), fmtQtd)}
+                ${linhaTabela('Quantidade de Venda', serie(vendaQtd), fmtQtd)}
+                ${linhaTabela('Valor de Compra', serie(compraValor), fmtValor)}
+                ${linhaTabela('Valor de Venda', serie(vendaValor), fmtValor)}
+              </tbody>
+            </table>
+          </div>
+          <div class="sub" style="margin-top:6px">Compra das notas de entrada
+            (quantidade e valor por nota); venda mensal do produto.
+            Giro/cobertura: venda set–nov/2026 ÷ 91 dias; excesso acima de
+            45 dias, ruptura abaixo de 5 dias.</div>
+        </div>`;
     } catch (erro) {
-      alvoVendas.innerHTML = `<span style="color:#b3261e">${ui.esc(erro.message)}</span>`;
+      alvo.innerHTML = `<span style="color:#b3261e">${ui.esc(erro.message)}</span>`;
     }
   }
 
