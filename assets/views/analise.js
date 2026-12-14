@@ -425,6 +425,7 @@ export async function render(raiz, ctx) {
           <button type="button" class="botao-pequeno" id="analise-completa">Análise Completa</button>
           <button type="button" class="botao-pequeno" id="imprimir">Imprimir</button>
           <button type="button" class="botao-pequeno" id="exportar">Exportar Excel</button>
+          <button type="button" class="botao-pequeno" id="exportar-resumo">Exportar Resumo</button>
         </div>
       </div>
 
@@ -2002,6 +2003,100 @@ export async function render(raiz, ctx) {
       URL.revokeObjectURL(url);
 
       ui.toast(`${lista.length} linha(s) exportada(s).`);
+    } catch (erro) {
+      ui.toast(erro.message, 'erro');
+    } finally {
+      ocupado = false;
+    }
+  });
+
+  // ---------------------------------------------------------- exportar resumo
+  // Planilha modelo "AJUSTE DE PREÇO - MODELO" (aba RESUMO), cópia em
+  // assets/modelo-resumo.xlsx: preenche Loja (D), SKU (E), Descrição (F),
+  // Custo = CUSTO ATUAL (H) e Preço de Venda = NOVO PREÇO (J) de todos os
+  // produtos com NOVO PREÇO > 0 da data selecionada (linhas filtradas),
+  // gera o Excel e publica no repositório temporario, abrindo o link.
+  raiz.querySelector('#exportar-resumo')?.addEventListener('click', async () => {
+    if (ocupado) return;
+    ocupado = true;
+    try {
+      const lista = filtradas()
+        .map((l) => ({ l, np: calcularNovoPreco(l, Number(l.custo_anterior) || 0,
+          Number(l.custo_atual) || 0, contextoRegra(l)) }))
+        .filter(({ np }) => np.novo !== null && np.novo > 0);
+      if (!lista.length) {
+        ui.toast('Nenhum produto com NOVO PREÇO > 0 na data selecionada.', 'erro');
+        return;
+      }
+      ui.toast(`Gerando resumo com ${lista.length} produto(s)…`);
+
+      if (!window.ExcelJS) {
+        await new Promise((ok, erro) => {
+          const s = document.createElement('script');
+          s.src = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
+          s.onload = ok; s.onerror = erro;
+          document.head.appendChild(s);
+        });
+      }
+      const modelo = await fetch('assets/modelo-resumo.xlsx?v=20261213f');
+      if (!modelo.ok) throw new Error('Modelo do resumo não encontrado.');
+      const livro = new window.ExcelJS.Workbook();
+      await livro.xlsx.load(await modelo.arrayBuffer());
+      const ws = livro.getWorksheet('RESUMO') || livro.worksheets[0];
+
+      const dataSel = raiz.querySelector('#filtro-data')?.value
+        || lista.map(({ l }) => String(l.data).slice(0, 10)).sort().pop();
+      if (dataSel) {
+        const [a, m, d] = dataSel.split('-').map(Number);
+        ws.getCell('B8').value = new Date(a, m - 1, d);
+      }
+      lista.forEach(({ l, np }, i) => {
+        const r = 9 + i;
+        ws.getCell(`D${r}`).value = siglaLoja(l.loja);
+        ws.getCell(`E${r}`).value = Number(l.sku) || l.sku || '';
+        ws.getCell(`F${r}`).value = l.descricao || '';
+        ws.getCell(`H${r}`).value = Number(l.custo_atual) || 0;
+        ws.getCell(`J${r}`).value = Number(np.novo.toFixed(2));
+        ws.getCell(`L${r}`).value = { formula: `IFERROR(J${r}-H${r})` };
+        ws.getCell(`N${r}`).value = { formula: `IFERROR((L${r}/J${r})*100)` };
+        ws.getCell(`P${r}`).value = { formula: `IFERROR((L${r}/H${r})*100)` };
+        ws.getCell(`X${r}`).value = { formula: `IFERROR(V${r}+H${r})` };
+      });
+      const bytes = await livro.xlsx.writeBuffer();
+
+      const { data: cfg, error: erroCfg } = await sb.from('config_publicacao')
+        .select('github_token').eq('id', 1).maybeSingle();
+      if (erroCfg || !cfg?.github_token) {
+        throw new Error('Token de publicação não configurado.');
+      }
+      const agora = new Date();
+      const dois = (n) => String(n).padStart(2, '0');
+      const carimbo = `${agora.getFullYear()}${dois(agora.getMonth() + 1)}${dois(agora.getDate())}`
+        + `-${dois(agora.getHours())}${dois(agora.getMinutes())}${dois(agora.getSeconds())}`;
+      const nome = `resumo-ajuste-preco-${carimbo}.xlsx`;
+      const u8 = new Uint8Array(bytes);
+      let binario = '';
+      for (let i = 0; i < u8.length; i += 32768) {
+        binario += String.fromCharCode.apply(null, u8.subarray(i, i + 32768));
+      }
+      const resposta = await fetch(
+        `https://api.github.com/repos/jmarysystems/temporario/contents/${nome}`, {
+          method: 'PUT',
+          headers: {
+            Authorization: `Bearer ${cfg.github_token}`,
+            Accept: 'application/vnd.github+json',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ message: `Resumo ajuste de preço ${nome}`,
+            content: btoa(binario) }),
+        });
+      if (!resposta.ok) {
+        const erro = await resposta.json().catch(() => ({}));
+        throw new Error(erro.message || `GitHub ${resposta.status}`);
+      }
+      const url = `https://www.jmarysystems.com.br/temporario/${nome}`;
+      ui.toast(`Resumo com ${lista.length} produto(s) publicado.`);
+      window.open(url, '_blank', 'noopener');
     } catch (erro) {
       ui.toast(erro.message, 'erro');
     } finally {
