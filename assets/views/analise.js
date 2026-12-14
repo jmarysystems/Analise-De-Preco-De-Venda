@@ -2038,7 +2038,7 @@ export async function render(raiz, ctx) {
           document.head.appendChild(s);
         });
       }
-      const modelo = await fetch('assets/modelo-resumo.xlsx?v=20261213g');
+      const modelo = await fetch('assets/modelo-resumo.xlsx?v=20261214a');
       if (!modelo.ok) throw new Error('Modelo do resumo não encontrado.');
       const livro = new window.ExcelJS.Workbook();
       await livro.xlsx.load(await modelo.arrayBuffer());
