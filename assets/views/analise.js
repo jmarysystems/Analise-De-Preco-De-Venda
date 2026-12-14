@@ -2108,12 +2108,14 @@ export async function render(raiz, ctx) {
         } catch { /* ainda publicando */ }
         await new Promise((ok) => { setTimeout(ok, 5000); });
       }
-      // abre no visualizador do Google Drive (dá para abrir/salvar no Drive
-      // e manipular no Planilhas Google)
-      const drive = 'https://docs.google.com/viewer?url='
-        + `${encodeURIComponent(url)}&embedded=true`;
-      ui.toast(`Resumo com ${lista.length} produto(s) pronto.`);
-      window.open(drive, '_blank', 'noopener');
+      // baixa direto do GitHub (temporario)
+      ui.toast(`Resumo com ${lista.length} produto(s) pronto. Baixando…`);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = nome;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
     } catch (erro) {
       ui.toast(erro.message, 'erro');
     } finally {
