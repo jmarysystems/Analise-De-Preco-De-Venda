@@ -457,6 +457,19 @@ export async function render(raiz, ctx) {
     </div>
 
     <div id="painel-categorias" class="oculto">
+      <div class="cartao" style="margin-bottom:16px">
+        <div class="grade grade-3" style="max-width:1200px">
+          <label class="campo"><span>Categoria</span>
+            <select id="cat-filtro-categoria"><option value="">Todas</option></select></label>
+          <label class="campo"><span>Subcategoria</span>
+            <select id="cat-filtro-subcategoria"><option value="">Todas</option></select></label>
+          <label class="campo"><span>Família</span>
+            <input type="search" id="cat-filtro-familia" list="lista-familias"
+                   placeholder="digite ou escolha">
+            <datalist id="lista-familias"></datalist></label>
+        </div>
+        <p class="sub" style="margin:8px 2px 0">Estes filtros valem para a tabela da aba Análise de Preço.</p>
+      </div>
       <div class="cartao">
         <div class="cartao-topo"><h2>Categorias</h2></div>
         <div id="categoria-info" class="sub" style="padding:6px 2px">
@@ -515,6 +528,10 @@ export async function render(raiz, ctx) {
   const selCategoria = raiz.querySelector('#filtro-categoria');
   const selSubcategoria = raiz.querySelector('#filtro-subcategoria');
   const selFamilia = raiz.querySelector('#filtro-familia');
+  const catSelCategoria = raiz.querySelector('#cat-filtro-categoria');
+  const catSelSubcategoria = raiz.querySelector('#cat-filtro-subcategoria');
+  const catCampoFamilia = raiz.querySelector('#cat-filtro-familia');
+  const listaFamilias = raiz.querySelector('#lista-familias');
   const selOrdenar = raiz.querySelector('#ordenar');
 
   // ---------------------------------------------------------- abas principais
@@ -888,6 +905,16 @@ export async function render(raiz, ctx) {
     categoriaFiltro = preencher(selCategoria, cats, categoriaFiltro);
     subcategoriaFiltro = preencher(selSubcategoria, subs, subcategoriaFiltro);
     familiaFiltro = preencher(selFamilia, fams, familiaFiltro);
+    preencher(catSelCategoria, cats, categoriaFiltro);
+    preencher(catSelSubcategoria, subs, subcategoriaFiltro);
+    if (listaFamilias) {
+      listaFamilias.innerHTML = [...fams]
+        .sort((a, b) => a.localeCompare(b, 'pt-BR'))
+        .map((v) => `<option value="${ui.esc(v)}"></option>`).join('');
+    }
+    if (catCampoFamilia && document.activeElement !== catCampoFamilia) {
+      catCampoFamilia.value = familiaFiltro;
+    }
   }
 
   function preencherFornecedores() {
@@ -990,7 +1017,7 @@ export async function render(raiz, ctx) {
         const p = referencias?.porSku.get(String(l.sku || '')) || {};
         if (categoriaFiltro && p.categoria !== categoriaFiltro) return false;
         if (subcategoriaFiltro && p.subcategoria !== subcategoriaFiltro) return false;
-        if (familiaFiltro && p.familia !== familiaFiltro) return false;
+        if (familiaFiltro && !(p.familia || '').toLowerCase().includes(familiaFiltro.toLowerCase())) return false;
       }
 
       if (skuTexto && !String(l.sku || '').toLowerCase().includes(skuTexto)) return false;
@@ -2215,7 +2242,22 @@ export async function render(raiz, ctx) {
     subcategoriaFiltro = selSubcategoria.value; desenhar();
   });
   selFamilia?.addEventListener('change', () => {
-    familiaFiltro = selFamilia.value; desenhar();
+    familiaFiltro = selFamilia.value; preencherClassificacoes(); desenhar();
+  });
+  catSelCategoria?.addEventListener('change', () => {
+    categoriaFiltro = catSelCategoria.value;
+    preencherClassificacoes();
+    desenhar();
+  });
+  catSelSubcategoria?.addEventListener('change', () => {
+    subcategoriaFiltro = catSelSubcategoria.value;
+    preencherClassificacoes();
+    desenhar();
+  });
+  catCampoFamilia?.addEventListener('change', () => {
+    familiaFiltro = catCampoFamilia.value.trim();
+    preencherClassificacoes();
+    desenhar();
   });
   campoData.addEventListener('change', () => { dataFiltro = campoData.value; desenhar(); });
   selVariacao.addEventListener('change', () => { variacao = selVariacao.value; desenhar(); });
