@@ -345,6 +345,8 @@ export async function render(raiz, ctx) {
         role="tab" aria-selected="false">Cadastro</button>
       <button type="button" class="aba-filtro" data-aba-principal="historico"
         role="tab" aria-selected="false">Histórico de Custos</button>
+      <button type="button" class="aba-filtro" data-aba-principal="compra-venda"
+        role="tab" aria-selected="false">Compra X Venda</button>
       <button type="button" id="alternar-filtros" title="Ocultar filtros"
         style="margin-left:auto;border:none;background:none;cursor:pointer;
           font-size:18px;line-height:1;padding:4px 10px;color:#334155">▲</button>
@@ -502,6 +504,26 @@ export async function render(raiz, ctx) {
       </div>
     </div>
 
+    <div id="painel-compra-venda" class="oculto">
+      <div class="cartao">
+        <div class="cartao-topo"><h2>Compra X Venda</h2></div>
+        <div class="grade grade-3" style="max-width:900px;margin-bottom:14px">
+          <label class="campo"><span>Loja</span>
+            <select id="cv-loja"><option value="">Todas as lojas</option>
+              ${lojas.map((l) => `<option value="${ui.esc(l.id)}|${ui.esc(l.nome)}">${ui.esc(l.nome)}</option>`).join('')}
+            </select></label>
+          <label class="campo"><span>Ano</span>
+            <select id="cv-ano"><option value="2026" selected>2026</option></select></label>
+          <label class="campo"><span>Mês</span>
+            <select id="cv-mes"><option value="">Todos os meses</option>
+              ${['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro']
+                .map((m, i) => `<option value="${i + 1}">${m}</option>`).join('')}
+            </select></label>
+        </div>
+        <div id="cv-conteudo" class="sub">Clique na aba para carregar…</div>
+      </div>
+    </div>
+
     <div id="painel-historico" class="oculto">
       <div class="cartao">
         <div class="cartao-topo">
@@ -541,6 +563,7 @@ export async function render(raiz, ctx) {
   const painelVendas = raiz.querySelector('#painel-vendas');
   const painelHistorico = raiz.querySelector('#painel-historico');
   const painelCadastro = raiz.querySelector('#painel-cadastro');
+  const painelCompraVenda = raiz.querySelector('#painel-compra-venda');
   const regraConteudo = raiz.querySelector('#regra-conteudo');
 
   function mostrarRegra(chave) {
@@ -574,6 +597,8 @@ export async function render(raiz, ctx) {
     painelVendas.classList.toggle('oculto', aba !== 'vendas');
     painelHistorico.classList.toggle('oculto', aba !== 'historico');
     painelCadastro.classList.toggle('oculto', aba !== 'cadastro');
+    painelCompraVenda.classList.toggle('oculto', aba !== 'compra-venda');
+    if (aba === 'compra-venda') carregarCompraVenda();
     // A seta só faz sentido na aba Análise de Preço (onde ficam os filtros).
     btnAlternarFiltros.style.display = aba === 'analise' ? '' : 'none';
   }
@@ -589,6 +614,156 @@ export async function render(raiz, ctx) {
     btnAlternarFiltros.textContent = oculto ? '▼' : '▲';
     btnAlternarFiltros.title = oculto ? 'Mostrar filtros' : 'Ocultar filtros';
   });
+
+
+  // ------------------------------------------- aba Compra X Venda
+  let cvDados = null;
+  let cvCarregando = null;
+  const MESES_CV = ['JANEIRO','FEVEREIRO','MARÇO','ABRIL','MAIO','JUNHO','JULHO',
+    'AGOSTO','SETEMBRO','OUTUBRO','NOVEMBRO','DEZEMBRO'];
+
+  async function cvBuscar(tabela, select, aplicar) {
+    // 8 faixas de id em paralelo, páginas de 1000 por chave (sem offset).
+    const faixas = Array.from({ length: 8 }, (_, i) => [
+      `${(i * 2).toString(16)}0000000-0000-0000-0000-000000000000`,
+      i === 7 ? null : `${((i + 1) * 2).toString(16)}0000000-0000-0000-0000-000000000000`,
+    ]);
+    const partes = await Promise.all(faixas.map(async ([lo, hi]) => {
+      const linhas = [];
+      let ultimo = null;
+      for (;;) {
+        let q = sb.from(tabela).select(select).order('id').limit(1000).gte('id', lo);
+        if (hi) q = q.lt('id', hi);
+        if (ultimo) q = q.gt('id', ultimo);
+        q = aplicar(q);
+        const { data, error } = await q;
+        if (error) throw new Error(error.message);
+        if (!data || !data.length) break;
+        linhas.push(...data);
+        ultimo = data[data.length - 1].id;
+        if (data.length < 1000) break;
+      }
+      return linhas;
+    }));
+    return partes.flat();
+  }
+
+  async function carregarCompraVenda() {
+    const alvoCv = raiz.querySelector('#cv-conteudo');
+    if (cvDados) { desenharCompraVenda(); return; }
+    if (cvCarregando) return;
+    alvoCv.textContent = 'Carregando compra e venda de 2026…';
+    cvCarregando = (async () => {
+      const [vendas, compras] = await Promise.all([
+        cvBuscar('produto_vendas_mensais', 'id,loja_id,mes,valor_venda',
+          (q) => q.eq('ano', 2026)),
+        cvBuscar('preco_analises', 'id,loja,data,valor_compra',
+          (q) => q.gte('data', '2026-01-01').lt('data', '2027-01-01')
+            .not('valor_compra', 'is', null)),
+      ]);
+      const venda = {}; const compra = {};
+      for (const v of vendas) {
+        const k = `${v.loja_id}|${v.mes}`;
+        venda[k] = (venda[k] || 0) + (Number(v.valor_venda) || 0);
+      }
+      const idPorNome = new Map(lojas.map((l) => [l.nome, l.id]));
+      for (const c of compras) {
+        const mes = Number(String(c.data).slice(5, 7));
+        const k = `${idPorNome.get(c.loja) || c.loja}|${mes}`;
+        compra[k] = (compra[k] || 0) + (Number(c.valor_compra) || 0);
+      }
+      cvDados = { venda, compra };
+    })();
+    try {
+      await cvCarregando;
+      desenharCompraVenda();
+    } catch (e) {
+      alvoCv.textContent = `Não foi possível carregar: ${e.message || e}`;
+    } finally {
+      cvCarregando = null;
+    }
+  }
+
+  function desenharCompraVenda() {
+    const alvoCv = raiz.querySelector('#cv-conteudo');
+    const selLojaCv = raiz.querySelector('#cv-loja');
+    const selMesCv = raiz.querySelector('#cv-mes');
+    const lojaId = selLojaCv.value ? selLojaCv.value.split('|')[0] : '';
+    const mesSel = selMesCv.value ? Number(selMesCv.value) : 0;
+    const meses = mesSel ? [mesSel] : [1,2,3,4,5,6,7,8,9,10,11,12];
+    const soma = (mapa, mes) => Object.entries(mapa)
+      .filter(([k]) => Number(k.split('|')[1]) === mes
+        && (!lojaId || k.split('|')[0] === lojaId))
+      .reduce((s2, [, v]) => s2 + v, 0);
+    const dados = meses.map((mes) => ({
+      mes, nome: MESES_CV[mes - 1],
+      venda: soma(cvDados.venda, mes), compra: soma(cvDados.compra, mes),
+    }));
+    const totVenda = dados.reduce((s2, d) => s2 + d.venda, 0);
+    const totCompra = dados.reduce((s2, d) => s2 + d.compra, 0);
+    const dif = totVenda - totCompra;
+    const pctTotal = totVenda ? totCompra / totVenda * 100 : 0;
+    const maximo = Math.max(...dados.map((d) => Math.max(d.venda, d.compra)), 1);
+    const H = 300;
+    const pontos = dados.map((d, i) => {
+      const x = dados.length === 1 ? 50 : 4 + i * (92 / (dados.length - 1));
+      const y = 8 + (1 - d.venda / maximo) * 78;
+      return { ...d, x, y };
+    });
+    const linha = pontos.map((p) => `${p.x},${p.y}`).join(' ');
+    const card = (titulo, valor, fundo) => `<div style="flex:1;min-width:190px">
+      <div style="background:linear-gradient(#e5e7eb,#f8fafc);text-align:center;font-weight:800;
+        font-size:13px;padding:7px 4px;color:#111827">${titulo}</div>
+      <div style="background:${fundo};text-align:center;font-weight:800;font-size:19px;
+        padding:10px 4px;color:#111827">${valor}</div></div>`;
+    alvoCv.innerHTML = `
+      <div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:20px">
+        ${card('VALOR TOTAL VENDA', moeda(totVenda), '#cdeedd')}
+        ${card('VALOR TOTAL COMPRA', moeda(totCompra), '#fbd9ce')}
+        ${card('VALOR DIFERENÇA COMPRA X VENDA', moeda(dif), '#5ea9e6')}
+        ${card('% COMPRA X VENDA', `${pctTotal.toLocaleString('pt-BR',
+          { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`, '#5ea9e6')}
+      </div>
+      <div style="display:flex;gap:22px;flex-wrap:wrap;margin-bottom:8px;color:#111827">
+        <span><i style="display:inline-block;width:22px;height:3px;background:#c0392b;vertical-align:middle"></i> VENDA R$</span>
+        <span><i style="display:inline-block;width:16px;height:12px;background:#00a9b7;vertical-align:middle"></i> COMPRA R$</span>
+        <span>— COMPRA SOBRE A VENDA (dentro da barra)</span>
+      </div>
+      <div style="position:relative;height:${H + 70}px">
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none"
+             style="position:absolute;inset:0 0 46px 0;width:100%;height:${H + 24}px;overflow:visible">
+          <polyline points="${linha}" fill="none" stroke="#c0392b" stroke-width="0.35"
+                    vector-effect="non-scaling-stroke"/>
+          ${pontos.map((p) => `<circle cx="${p.x}" cy="${p.y}" r="0.7" fill="#c0392b"/>`).join('')}
+        </svg>
+        ${pontos.map((p) => `<div style="position:absolute;left:${p.x}%;top:calc(${(p.y / 100) * (H + 24)}px - 24px);
+            transform:translateX(-50%);font-size:12px;font-weight:600;color:#111827;white-space:nowrap">
+            ${moeda(p.venda)}</div>`).join('')}
+        <div style="position:absolute;left:0;right:0;bottom:46px;height:${H}px;
+            display:flex;align-items:flex-end;gap:10px;padding:0 2%">
+          ${dados.map((d) => {
+            const h = Math.max(d.compra / maximo * H, d.compra ? 26 : 0);
+            const pctMes = d.venda ? d.compra / d.venda * 100 : 0;
+            return `<div style="flex:1;background:#00a9b7;height:${h}px;position:relative;color:#fff">
+              <div style="text-align:center;font-weight:700;font-size:13px;padding:6px 2px">
+                ${d.compra ? moeda(d.compra) : ''}</div>
+              <div style="position:absolute;bottom:6px;left:0;right:0;text-align:center;
+                font-weight:800;font-size:15px">${d.venda
+                  ? `${pctMes.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`
+                  : ''}</div></div>`;
+          }).join('')}
+        </div>
+        <div style="position:absolute;left:0;right:0;bottom:18px;display:flex;gap:10px;padding:0 2%">
+          ${dados.map((d) => `<div style="flex:1;text-align:center;font-weight:700;
+            color:#111827;font-size:13px">${d.nome}</div>`).join('')}
+        </div>
+      </div>
+      <p class="sub">Venda: valor vendido no mês (vendas mensais). Compra: valor das notas
+        de entrada do mês (valor de compra das entradas). Dezembro: venda ainda sem valor
+        carregado e compra parcial até a última carga.</p>`;
+  }
+  raiz.querySelector('#cv-loja').addEventListener('change', () => cvDados && desenharCompraVenda());
+  raiz.querySelector('#cv-mes').addEventListener('change', () => cvDados && desenharCompraVenda());
 
   // ------------------------------------------- aba Histórico de Custos
   const historicoConteudo = raiz.querySelector('#historico-conteudo');
