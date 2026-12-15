@@ -622,11 +622,11 @@ export async function render(raiz, ctx) {
   const MESES_CV = ['JANEIRO','FEVEREIRO','MARÇO','ABRIL','MAIO','JUNHO','JULHO',
     'AGOSTO','SETEMBRO','OUTUBRO','NOVEMBRO','DEZEMBRO'];
 
-  async function cvBuscar(tabela, select, aplicar) {
-    // 8 faixas de id em paralelo, páginas de 1000 por chave (sem offset).
-    const faixas = Array.from({ length: 8 }, (_, i) => [
-      `${(i * 2).toString(16)}0000000-0000-0000-0000-000000000000`,
-      i === 7 ? null : `${((i + 1) * 2).toString(16)}0000000-0000-0000-0000-000000000000`,
+  async function cvBuscar(tabela, select, aplicar, aoProgresso) {
+    // 16 faixas de id em paralelo, páginas de 1000 por chave (sem offset).
+    const faixas = Array.from({ length: 16 }, (_, i) => [
+      `${i.toString(16)}0000000-0000-0000-0000-000000000000`,
+      i === 15 ? null : `${(i + 1).toString(16)}0000000-0000-0000-0000-000000000000`,
     ]);
     const partes = await Promise.all(faixas.map(async ([lo, hi]) => {
       const linhas = [];
@@ -636,10 +636,20 @@ export async function render(raiz, ctx) {
         if (hi) q = q.lt('id', hi);
         if (ultimo) q = q.gt('id', ultimo);
         q = aplicar(q);
-        const { data, error } = await q;
+        let data = null; let error = null;
+        for (let tent = 0; tent < 4; tent += 1) {
+          ({ data, error } = await q);
+          if (!error) break;
+          await new Promise((r) => { setTimeout(r, 800 * (tent + 1)); });
+          let q2 = sb.from(tabela).select(select).order('id').limit(1000).gte('id', lo);
+          if (hi) q2 = q2.lt('id', hi);
+          if (ultimo) q2 = q2.gt('id', ultimo);
+          q = aplicar(q2);
+        }
         if (error) throw new Error(error.message);
         if (!data || !data.length) break;
         linhas.push(...data);
+        if (aoProgresso) aoProgresso(data.length);
         ultimo = data[data.length - 1].id;
         if (data.length < 1000) break;
       }
@@ -652,14 +662,19 @@ export async function render(raiz, ctx) {
     const alvoCv = raiz.querySelector('#cv-conteudo');
     if (cvDados) { desenharCompraVenda(); return; }
     if (cvCarregando) return;
+    let lidas = 0;
+    const progresso = (n) => {
+      lidas += n;
+      alvoCv.textContent = `Carregando compra e venda de 2026… ${lidas.toLocaleString('pt-BR')} registros lidos`;
+    };
     alvoCv.textContent = 'Carregando compra e venda de 2026…';
     cvCarregando = (async () => {
       const [vendas, compras] = await Promise.all([
         cvBuscar('produto_vendas_mensais', 'id,loja_id,mes,valor_venda',
-          (q) => q.eq('ano', 2026)),
+          (q) => q.eq('ano', 2026).not('valor_venda', 'is', null), progresso),
         cvBuscar('preco_analises', 'id,loja,data,valor_compra',
           (q) => q.gte('data', '2026-01-01').lt('data', '2027-01-01')
-            .not('valor_compra', 'is', null)),
+            .not('valor_compra', 'is', null), progresso),
       ]);
       const venda = {}; const compra = {};
       for (const v of vendas) {
