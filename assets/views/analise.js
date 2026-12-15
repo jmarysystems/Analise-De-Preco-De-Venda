@@ -321,6 +321,9 @@ export async function render(raiz, ctx) {
   let skuFiltro = '';
   let descricaoFiltro = '';
   let fornecedorFiltro = '';
+  let categoriaFiltro = '';
+  let subcategoriaFiltro = '';
+  let familiaFiltro = '';
   let lojaFiltro = '';
   let periodo = 'todos';   // todos | 30 | 90 | mes
   let dataFiltro = '';     // aaaa-mm-dd
@@ -411,7 +414,12 @@ export async function render(raiz, ctx) {
             <option value="90">Últimos 90 dias</option>
             <option value="mes">Mês atual</option>
           </select></label>
-        
+        <label class="campo"><span>Categoria</span>
+          <select id="filtro-categoria"><option value="">Todas</option></select></label>
+        <label class="campo"><span>Subcategoria</span>
+          <select id="filtro-subcategoria"><option value="">Todas</option></select></label>
+        <label class="campo"><span>Família</span>
+          <select id="filtro-familia"><option value="">Todas</option></select></label>
       </div>
     </div>
 
@@ -504,6 +512,9 @@ export async function render(raiz, ctx) {
   const selPeriodo = raiz.querySelector('#filtro-periodo');
   const campoData = raiz.querySelector('#filtro-data');
   const selVariacao = raiz.querySelector('#filtro-variacao');
+  const selCategoria = raiz.querySelector('#filtro-categoria');
+  const selSubcategoria = raiz.querySelector('#filtro-subcategoria');
+  const selFamilia = raiz.querySelector('#filtro-familia');
   const selOrdenar = raiz.querySelector('#ordenar');
 
   // ---------------------------------------------------------- abas principais
@@ -753,6 +764,7 @@ export async function render(raiz, ctx) {
     mapaDivergentes = null;
     await carregarReferencias();
     preencherFornecedores();
+    preencherClassificacoes();
     desenhar();
   }
 
@@ -769,23 +781,26 @@ export async function render(raiz, ctx) {
       // 1) produtos dos SKUs da tela -> categoria_id / familia_id
       const skus = [...new Set(linhas
         .map((l) => String(l.sku || '').trim()).filter(Boolean))];
-      const nomes = { categoria: new Map(), familia: new Map() };
+      const nomes = { categoria: new Map(), subcategoria: new Map(), familia: new Map() };
       const catIds = new Set();
       const famIds = new Set();
+      const subIds = new Set();
       for (let i = 0; i < skus.length; i += 200) {
         const { data, error } = await sb.from('produtos')
-          .select('sku, categoria_id, familia_id')
+          .select('sku, categoria_id, subcategoria_id, familia_id')
           .in('sku', skus.slice(i, i + 200));
         if (error) throw new Error(error.message);
         for (const p of data || []) {
           refs.porSku.set(String(p.sku),
-            { categoria_id: p.categoria_id, familia_id: p.familia_id });
+            { categoria_id: p.categoria_id, subcategoria_id: p.subcategoria_id, familia_id: p.familia_id });
           if (p.categoria_id) catIds.add(p.categoria_id);
           if (p.familia_id) famIds.add(p.familia_id);
+          if (p.subcategoria_id) subIds.add(p.subcategoria_id);
         }
       }
       for (const [tabela, ids, mapa] of [
         ['arm_categorias', [...catIds], nomes.categoria],
+        ['arm_subcategorias', [...subIds], nomes.subcategoria],
         ['arm_familias', [...famIds], nomes.familia],
       ]) {
         for (let i = 0; i < ids.length; i += 200) {
@@ -799,6 +814,7 @@ export async function render(raiz, ctx) {
       for (const [sku, ids] of refs.porSku) {
         refs.porSku.set(sku, {
           categoria: nomes.categoria.get(ids.categoria_id) || '',
+          subcategoria: nomes.subcategoria.get(ids.subcategoria_id) || '',
           familia: nomes.familia.get(ids.familia_id) || '',
         });
       }
@@ -846,6 +862,32 @@ export async function render(raiz, ctx) {
         || refs.tabeladoPorSku.get(String(l.sku || '')) || null)
       : null;
     return { categoria: prod.categoria || '', familia: prod.familia || '', tabelado };
+  }
+
+  // opções de Categoria/Subcategoria/Família a partir dos produtos da tela;
+  // subcategoria e família estreitam conforme a categoria escolhida
+  function preencherClassificacoes() {
+    const refs = referencias?.porSku || new Map();
+    const cats = new Set(); const subs = new Set(); const fams = new Set();
+    for (const l of linhas) {
+      const p = refs.get(String(l.sku || '')) || {};
+      if (p.categoria) cats.add(p.categoria);
+      if (!categoriaFiltro || p.categoria === categoriaFiltro) {
+        if (p.subcategoria) subs.add(p.subcategoria);
+        if (p.familia) fams.add(p.familia);
+      }
+    }
+    const preencher = (sel, valores, atual) => {
+      if (!sel) return atual;
+      const ordenados = [...valores].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+      sel.innerHTML = '<option value="">Todas</option>'
+        + ordenados.map((v) => `<option value="${ui.esc(v)}">${ui.esc(v)}</option>`).join('');
+      sel.value = ordenados.includes(atual) ? atual : '';
+      return sel.value;
+    };
+    categoriaFiltro = preencher(selCategoria, cats, categoriaFiltro);
+    subcategoriaFiltro = preencher(selSubcategoria, subs, subcategoriaFiltro);
+    familiaFiltro = preencher(selFamilia, fams, familiaFiltro);
   }
 
   function preencherFornecedores() {
@@ -943,6 +985,13 @@ export async function render(raiz, ctx) {
       }
 
       if (variacao && !passaNaVariacao(l)) return false;
+
+      if (categoriaFiltro || subcategoriaFiltro || familiaFiltro) {
+        const p = referencias?.porSku.get(String(l.sku || '')) || {};
+        if (categoriaFiltro && p.categoria !== categoriaFiltro) return false;
+        if (subcategoriaFiltro && p.subcategoria !== subcategoriaFiltro) return false;
+        if (familiaFiltro && p.familia !== familiaFiltro) return false;
+      }
 
       if (skuTexto && !String(l.sku || '').toLowerCase().includes(skuTexto)) return false;
 
@@ -2157,6 +2206,17 @@ export async function render(raiz, ctx) {
   aoDigitar(campoFornecedor, (valor) => { fornecedorFiltro = valor; });
 
   selLoja.addEventListener('change', () => { lojaFiltro = selLoja.value; desenhar(); });
+  selCategoria?.addEventListener('change', () => {
+    categoriaFiltro = selCategoria.value;
+    preencherClassificacoes();
+    desenhar();
+  });
+  selSubcategoria?.addEventListener('change', () => {
+    subcategoriaFiltro = selSubcategoria.value; desenhar();
+  });
+  selFamilia?.addEventListener('change', () => {
+    familiaFiltro = selFamilia.value; desenhar();
+  });
   campoData.addEventListener('change', () => { dataFiltro = campoData.value; desenhar(); });
   selVariacao.addEventListener('change', () => { variacao = selVariacao.value; desenhar(); });
   selPeriodo.addEventListener('change', () => { periodo = selPeriodo.value; desenhar(); });
