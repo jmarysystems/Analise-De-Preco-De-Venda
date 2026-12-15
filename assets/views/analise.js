@@ -62,9 +62,9 @@ function arredondar99Cima(valor) {
  *   cor/texto: cores das duas colunas (verde quando novo é 0, bege no resto)
  *   diagnostico: 'CUSTO > TABELADO' quando a regra 01 detecta custo atual
  *     acima do custo tabelado (ou null, e vale o diagnóstico normal).
- *   regra: número da regra aplicada (1–7; null sem custo atual). A tabela
+ *   regra: número da regra aplicada (1–8; null sem custo atual). A tabela
  *     mostra esse número no botão da primeira coluna (no lugar do "+").
- * ctx: { categoria, familia, tabelado } — ver contextoRegra().
+ * ctx: { categoria, familia, tabelado, curvaA } — ver contextoRegra().
  * Sem custo atual não há como calcular: sugestao e novo voltam null ("—"). */
 function calcularNovoPreco(linha, anterior, atual, ctx = {}) {
   const online = Number(linha.preco_online) || 0;
@@ -99,49 +99,56 @@ function calcularNovoPreco(linha, anterior, atual, ctx = {}) {
     }
   }
 
-  // Regra 02 — PERFUMARIA: custo + 50%.
-  if (temporario === null && categoria === 'PERFUMARIA') {
-    sugestao = precoPorMargem(50);
+  // Regra 02 — PERFUMARIA Curva A da categoria: custo + 40%.
+  if (temporario === null && categoria === 'PERFUMARIA' && ctx.curvaA) {
+    sugestao = precoPorMargem(40);
     temporario = arredondar99(sugestao);
     regra = 2;
   }
 
-  // Regra 03 — família começa com IOG (cobre IOGURTE e IOG): custo + 40%.
-  if (temporario === null && familia.startsWith('IOG')) {
-    sugestao = precoPorMargem(40);
+  // Regra 03 — PERFUMARIA fora da Curva A: custo + 50%.
+  if (temporario === null && categoria === 'PERFUMARIA') {
+    sugestao = precoPorMargem(50);
     temporario = arredondar99(sugestao);
     regra = 3;
   }
 
-  // Regra 04 — família começa com LEITE PASTEURIZAD (singular/plural): +20%.
-  if (temporario === null && familia.startsWith('LEITE PASTEURIZAD')) {
-    sugestao = precoPorMargem(20);
+  // Regra 04 — família começa com IOG (cobre IOGURTE e IOG): custo + 40%.
+  if (temporario === null && familia.startsWith('IOG')) {
+    sugestao = precoPorMargem(40);
     temporario = arredondar99(sugestao);
     regra = 4;
   }
 
-  // Regra 05 — HORTIFRUTI: margem praticada, senão alvo, senão 45%.
-  if (temporario === null && categoria === 'HORTIFRUTI') {
-    const m = praticada > 0 ? praticada : (alvo > 0 ? alvo : 45);
-    sugestao = precoPorMargem(m);
+  // Regra 05 — família começa com LEITE PASTEURIZAD (singular/plural): +20%.
+  if (temporario === null && familia.startsWith('LEITE PASTEURIZAD')) {
+    sugestao = precoPorMargem(20);
     temporario = arredondar99(sugestao);
     regra = 5;
   }
 
-  // Regra 06 — PEPSICO (385): igual à regra 05.
-  if (temporario === null && codigo === '385') {
+  // Regra 06 — HORTIFRUTI: margem praticada, senão alvo, senão 45%.
+  if (temporario === null && categoria === 'HORTIFRUTI') {
     const m = praticada > 0 ? praticada : (alvo > 0 ? alvo : 45);
     sugestao = precoPorMargem(m);
     temporario = arredondar99(sugestao);
     regra = 6;
   }
 
-  // Regra 07 — demais: margem alvo, senão praticada, senão 45%.
+  // Regra 07 — PEPSICO (385): igual à regra 06.
+  if (temporario === null && codigo === '385') {
+    const m = praticada > 0 ? praticada : (alvo > 0 ? alvo : 45);
+    sugestao = precoPorMargem(m);
+    temporario = arredondar99(sugestao);
+    regra = 7;
+  }
+
+  // Regra 08 — demais: margem alvo, senão praticada, senão 45%.
   if (temporario === null) {
     const m = alvo > 0 ? alvo : (praticada > 0 ? praticada : 45);
     sugestao = precoPorMargem(m);
     temporario = arredondar99(sugestao);
-    regra = 7;
+    regra = 8;
   }
 
   // NOVO PREÇO = 0,00 (verde) quando igual ao preço on-line.
@@ -185,8 +192,8 @@ const CAMPOS_TEXTO = ['loja', 'cod_fornecedor', 'fornecedor', 'numero_nf',
 const CAMPOS_NUMERO = ['custo_anterior', 'margem_lucro', 'custo_atual',
   'custo_gerencial', 'preco_online', 'preco_offline'];
 
-// Aba Regras: texto das regras 01 a 07 do NOVO PREÇO / SUGESTÃO DIFERENÇA
-// (documento de regras revisado em 10/12/2026).
+// Aba Regras: texto das regras 01 a 08 do NOVO PREÇO / SUGESTÃO DIFERENÇA
+// (documento de regras revisado em 15/12/2026).
 const REGRAS = [
   {
     numero: '01',
@@ -205,7 +212,21 @@ const REGRAS = [
   },
   {
     numero: '02',
-    titulo: 'Regra 02 — Produto da categoria PERFUMARIA',
+    titulo: 'Regra 02 — Categoria PERFUMARIA, produtos da Curva A da categoria',
+    corpo: `
+      <p>Curva A: produtos que concentram 80% do valor de venda da categoria
+        PERFUMARIA no último mês completo com valor (novembro/2026).</p>
+      <p><b>SUGESTÃO DIFERENÇA</b> = ((40/100) × Custo Atual) + Custo Atual.</p>
+      <p><b>VALOR_TEMPORARIO</b> = ((40/100) × Custo Atual) + Custo Atual,
+        com arredondamento 99 normal.</p>
+      <ul>
+        <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
+        <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
+      </ul>`,
+  },
+  {
+    numero: '03',
+    titulo: 'Regra 03 — Categoria PERFUMARIA, produtos que não fazem parte da Curva A da categoria',
     corpo: `
       <p><b>SUGESTÃO DIFERENÇA</b> = ((50/100) × Custo Atual) + Custo Atual.</p>
       <p><b>VALOR_TEMPORARIO</b> = ((50/100) × Custo Atual) + Custo Atual,
@@ -216,8 +237,8 @@ const REGRAS = [
       </ul>`,
   },
   {
-    numero: '03',
-    titulo: 'Regra 03 — Produto de família que comece com IOG',
+    numero: '04',
+    titulo: 'Regra 04 — Produto de família que comece com IOG',
     corpo: `
       <p><b>SUGESTÃO DIFERENÇA</b> = ((40/100) × Custo Atual) + Custo Atual.</p>
       <p><b>VALOR_TEMPORARIO</b> = ((40/100) × Custo Atual) + Custo Atual,
@@ -228,8 +249,8 @@ const REGRAS = [
       </ul>`,
   },
   {
-    numero: '04',
-    titulo: 'Regra 04 — Produto da família que comece com LEITE PASTEURIZAD',
+    numero: '05',
+    titulo: 'Regra 05 — Produto da família que comece com LEITE PASTEURIZAD',
     corpo: `
       <p><b>SUGESTÃO DIFERENÇA</b> = ((20/100) × Custo Atual) + Custo Atual.</p>
       <p><b>VALOR_TEMPORARIO</b> = ((20/100) × Custo Atual) + Custo Atual,
@@ -240,25 +261,8 @@ const REGRAS = [
       </ul>`,
   },
   {
-    numero: '05',
-    titulo: 'Regra 05 — Produto da categoria HORTIFRUTI',
-    corpo: `
-      <p><b>SUGESTÃO DIFERENÇA</b>:</p>
-      <ul>
-        <li>Se MARGEM PRATICADA &gt; 0 → ((MARGEM PRATICADA / 100) × Custo Atual) + Custo Atual;</li>
-        <li>Senão, se MARGEM ALVO &gt; 0 → ((MARGEM ALVO / 100) × Custo Atual) + Custo Atual;</li>
-        <li>Senão → ((45/100) × Custo Atual) + Custo Atual.</li>
-      </ul>
-      <p><b>VALOR_TEMPORARIO</b> = mesmo cálculo da SUGESTÃO DIFERENÇA,
-        com arredondamento 99 normal.</p>
-      <ul>
-        <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
-        <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
-      </ul>`,
-  },
-  {
     numero: '06',
-    titulo: 'Regra 06 — Produto do Produtos por Fornecedor 385 - PEPSICO DO BRASIL LTDA',
+    titulo: 'Regra 06 — Produto da categoria HORTIFRUTI',
     corpo: `
       <p><b>SUGESTÃO DIFERENÇA</b>:</p>
       <ul>
@@ -275,7 +279,24 @@ const REGRAS = [
   },
   {
     numero: '07',
-    titulo: 'Regra 07 — Se não for aplicada nenhuma regra anterior',
+    titulo: 'Regra 07 — Produto do fornecedor 385 - PEPSICO DO BRASIL LTDA',
+    corpo: `
+      <p><b>SUGESTÃO DIFERENÇA</b>:</p>
+      <ul>
+        <li>Se MARGEM PRATICADA &gt; 0 → ((MARGEM PRATICADA / 100) × Custo Atual) + Custo Atual;</li>
+        <li>Senão, se MARGEM ALVO &gt; 0 → ((MARGEM ALVO / 100) × Custo Atual) + Custo Atual;</li>
+        <li>Senão → ((45/100) × Custo Atual) + Custo Atual.</li>
+      </ul>
+      <p><b>VALOR_TEMPORARIO</b> = mesmo cálculo da SUGESTÃO DIFERENÇA,
+        com arredondamento 99 normal.</p>
+      <ul>
+        <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
+        <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
+      </ul>`,
+  },
+  {
+    numero: '08',
+    titulo: 'Regra 08 — Demais produtos (nenhuma regra anterior aplicada)',
     corpo: `
       <p><b>SUGESTÃO DIFERENÇA</b>:</p>
       <ul>
@@ -294,12 +315,12 @@ const REGRAS = [
 
 const REGRAS_OBSERVACOES = `
   <ul>
-    <li>As regras são avaliadas na ordem <b>01 → 07</b> e vale a <b>primeira regra
+    <li>As regras são avaliadas na ordem <b>01 → 08</b> e vale a <b>primeira regra
       que se aplicar</b> ao produto. A primeira coluna da tabela (REGRA) mostra o
       número da regra aplicada na linha.</li>
     <li><b>MARGEM PRATICADA e MARGEM ALVO estão em percentual</b> (ex.: 10,92 = 10,92%).
       Por isso, nas fórmulas, a margem é dividida por 100: (MARGEM / 100).</li>
-    <li><b>Arredondamento 99 normal</b> no VALOR_TEMPORARIO das regras 02 a 07:
+    <li><b>Arredondamento 99 normal</b> no VALOR_TEMPORARIO das regras 02 a 08:
       arredonda para o valor terminado em ,99 mais próximo (ex.: 3,39 vira 2,99;
       3,60 vira 3,99). Na regra 01 o preço tabelado é usado como está, sem arredondar.</li>
     <li><b>NOVO PREÇO = 0,00</b> significa "manter o preço on-line atual" (sem alteração),
@@ -1043,6 +1064,7 @@ export async function render(raiz, ctx) {
   async function carregarReferencias() {
     const refs = {
       porSku: new Map(), tabeladoPorProduto: new Map(), tabeladoPorSku: new Map(),
+      curvaAPerfumaria: new Set(),
     };
     try {
       // 1) produtos dos SKUs da tela -> categoria_id / familia_id
@@ -1111,8 +1133,51 @@ export async function render(raiz, ctx) {
           if (t.codigo_claeck) refs.tabeladoPorSku.set(String(t.codigo_claeck), item);
         }
       }
+      // 3) Curva A da PERFUMARIA: 80% do valor de venda da categoria
+      // em novembro/2026 (último mês completo com valor de venda).
+      const { data: catPerf } = await sb.from('arm_categorias')
+        .select('id').ilike('descricao', 'PERFUMARIA').maybeSingle();
+      if (catPerf?.id) {
+        const perf = [];
+        let ultimoId = null;
+        for (;;) {
+          let q = sb.from('produtos').select('id, sku')
+            .eq('categoria_id', catPerf.id).order('id').limit(1000);
+          if (ultimoId) q = q.gt('id', ultimoId);
+          const { data, error } = await q;
+          if (error) throw new Error(error.message);
+          if (!data || !data.length) break;
+          perf.push(...data);
+          ultimoId = data[data.length - 1].id;
+          if (data.length < 1000) break;
+        }
+        const skuPorId = new Map(perf.map((p) => [p.id, String(p.sku)]));
+        const vendaPorProduto = new Map();
+        const ids = perf.map((p) => p.id);
+        for (let i = 0; i < ids.length; i += 200) {
+          const { data, error } = await sb.from('produto_vendas_mensais')
+            .select('produto_id, valor_venda')
+            .eq('ano', 2026).eq('mes', 11)
+            .in('produto_id', ids.slice(i, i + 200));
+          if (error) throw new Error(error.message);
+          for (const v of data || []) {
+            vendaPorProduto.set(v.produto_id,
+              (vendaPorProduto.get(v.produto_id) || 0) + (Number(v.valor_venda) || 0));
+          }
+        }
+        const ordenados = [...vendaPorProduto.entries()]
+          .filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+        const totalPerf = ordenados.reduce((s2, [, v]) => s2 + v, 0);
+        let acum = 0;
+        for (const [pid, v] of ordenados) {
+          acum += v;
+          const sku = skuPorId.get(pid);
+          if (sku) refs.curvaAPerfumaria.add(sku);
+          if (acum >= totalPerf * 0.8) break;
+        }
+      }
     } catch (erro) {
-      // sem os dados de apoio as regras 01–05 degradam para a regra 07;
+      // sem os dados de apoio as regras 01–07 degradam para a regra 08;
       // a tabela continua funcionando.
       ui.toast(`Aviso: dados de apoio não carregaram (${erro.message}).`, 'erro');
     }
@@ -1122,13 +1187,15 @@ export async function render(raiz, ctx) {
   function contextoRegra(l) {
     const refs = referencias || {
       porSku: new Map(), tabeladoPorProduto: new Map(), tabeladoPorSku: new Map(),
+      curvaAPerfumaria: new Set(),
     };
     const prod = refs.porSku.get(String(l.sku || '')) || {};
     const tabelado = String(l.cod_fornecedor || '').trim() === '14'
       ? (refs.tabeladoPorProduto.get(l.produto_id)
         || refs.tabeladoPorSku.get(String(l.sku || '')) || null)
       : null;
-    return { categoria: prod.categoria || '', familia: prod.familia || '', tabelado };
+    return { categoria: prod.categoria || '', familia: prod.familia || '', tabelado,
+      curvaA: refs.curvaAPerfumaria.has(String(l.sku || '')) };
   }
 
   // opções de Categoria/Subcategoria/Família a partir dos produtos da tela;
