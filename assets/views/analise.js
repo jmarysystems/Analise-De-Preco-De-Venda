@@ -520,6 +520,10 @@ export async function render(raiz, ctx) {
                 .map((m, i) => `<option value="${i + 1}">${m}</option>`).join('')}
             </select></label>
         </div>
+        <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:12px">
+          <div id="cv-produto" style="font-weight:700"></div>
+          <button type="button" class="botao-primario" id="cv-gerar">Gerar Cálculo</button>
+        </div>
         <div id="cv-conteudo" class="sub">Clique na aba para carregar…</div>
       </div>
     </div>
@@ -619,6 +623,18 @@ export async function render(raiz, ctx) {
   // ------------------------------------------- aba Compra X Venda
   let cvDados = null;
   let cvCarregando = null;
+  let cvProduto = null; // {sku, produtoId, descricao}
+  let cvDadosProduto = null;
+  let cvFonteProduto = false;
+
+  function mostrarCompraVendaProduto(tr) {
+    cvProduto = { sku: tr.dataset.sku, produtoId: tr.dataset.produto || '',
+      descricao: tr.dataset.descricao || '' };
+    cvDadosProduto = null;
+    cvFonteProduto = false;
+    const el = raiz.querySelector('#cv-produto');
+    if (el) el.textContent = `${cvProduto.sku} — ${cvProduto.descricao}`;
+  }
   const MESES_CV = ['JANEIRO','FEVEREIRO','MARÇO','ABRIL','MAIO','JUNHO','JULHO',
     'AGOSTO','SETEMBRO','OUTUBRO','NOVEMBRO','DEZEMBRO'];
 
@@ -706,13 +722,14 @@ export async function render(raiz, ctx) {
     const lojaId = selLojaCv.value ? selLojaCv.value.split('|')[0] : '';
     const mesSel = selMesCv.value ? Number(selMesCv.value) : 0;
     const meses = mesSel ? [mesSel] : [1,2,3,4,5,6,7,8,9,10,11,12];
+    const fonte = cvFonteProduto && cvDadosProduto ? cvDadosProduto : cvDados;
     const soma = (mapa, mes) => Object.entries(mapa)
       .filter(([k]) => Number(k.split('|')[1]) === mes
         && (!lojaId || k.split('|')[0] === lojaId))
       .reduce((s2, [, v]) => s2 + v, 0);
     const dados = meses.map((mes) => ({
       mes, nome: MESES_CV[mes - 1],
-      venda: soma(cvDados.venda, mes), compra: soma(cvDados.compra, mes),
+      venda: soma(fonte.venda, mes), compra: soma(fonte.compra, mes),
     }));
     const totVenda = dados.reduce((s2, d) => s2 + d.venda, 0);
     const totCompra = dados.reduce((s2, d) => s2 + d.compra, 0);
@@ -779,6 +796,49 @@ export async function render(raiz, ctx) {
   }
   raiz.querySelector('#cv-loja').addEventListener('change', () => cvDados && desenharCompraVenda());
   raiz.querySelector('#cv-mes').addEventListener('change', () => cvDados && desenharCompraVenda());
+  raiz.querySelector('#cv-gerar').addEventListener('click', async () => {
+    const alvoCv = raiz.querySelector('#cv-conteudo');
+    if (!cvProduto) {
+      cvFonteProduto = false;
+      await carregarCompraVenda();
+      return;
+    }
+    alvoCv.textContent = `Gerando cálculo de ${cvProduto.sku} — ${cvProduto.descricao}…`;
+    try {
+      let produtoId = cvProduto.produtoId;
+      if (!produtoId) {
+        const { data } = await sb.from('produtos').select('id')
+          .eq('sku', cvProduto.sku).maybeSingle();
+        produtoId = data?.id || '';
+      }
+      const [vendas, compras] = await Promise.all([
+        produtoId ? cvBuscar('produto_vendas_mensais', 'id,loja_id,mes,valor_venda',
+          (q) => q.eq('ano', 2026).eq('produto_id', produtoId)
+            .not('valor_venda', 'is', null)) : Promise.resolve([]),
+        cvBuscar('preco_analises', 'id,loja,data,valor_compra',
+          (q) => q.eq('sku', cvProduto.sku)
+            .gte('data', '2026-01-01').lt('data', '2027-01-01')
+            .not('valor_compra', 'is', null)),
+      ]);
+      const venda = {}; const compra = {};
+      for (const v of vendas) {
+        const k = `${v.loja_id}|${v.mes}`;
+        venda[k] = (venda[k] || 0) + (Number(v.valor_venda) || 0);
+      }
+      const idPorNome = new Map(lojas.map((l) => [l.nome, l.id]));
+      for (const c of compras) {
+        const mes = Number(String(c.data).slice(5, 7));
+        const k = `${idPorNome.get(c.loja) || c.loja}|${mes}`;
+        compra[k] = (compra[k] || 0) + (Number(c.valor_compra) || 0);
+      }
+      cvDadosProduto = { venda, compra };
+      cvFonteProduto = true;
+      if (!cvDados) cvDados = cvDadosProduto;
+      desenharCompraVenda();
+    } catch (e) {
+      alvoCv.textContent = `Não foi possível gerar: ${e.message || e}`;
+    }
+  });
 
   // ------------------------------------------- aba Histórico de Custos
   const historicoConteudo = raiz.querySelector('#historico-conteudo');
@@ -1818,6 +1878,7 @@ export async function render(raiz, ctx) {
         mostrarVendas(tr);
         mostrarCadastro(tr);
         mostrarHistorico(tr);
+        mostrarCompraVendaProduto(tr);
       });
     }
 
