@@ -30,16 +30,15 @@ const difOnAnt = (linha) => {
   return on > 0 && ant > 0 ? on - ant : null;
 };
 
-/** Arredonda para o ,99 mais próximo (regra de preço psicológico). */
+/** Arredonda para cima ao valor terminado em ,X9 (,19 a ,99). */
 function arredondar99(valor) {
   const v = Number(valor) || 0;
   if (v <= 0) return 0;
-
-  if (v < 3) return Math.floor(v) + 0.99;
-
-  const inteiro = Math.floor(v);
-  const resto = v - inteiro;
-  return resto >= 0.5 ? inteiro + 0.99 : inteiro - 1 + 0.99;
+  // Terminado em ,19/,29/.../,99 para cima (3,33→3,39; 3,60→3,69; ,09→,19).
+  let centavos = Math.ceil((v * 100 - 9) / 10 - 1e-9) * 10 + 9;
+  if (centavos % 100 === 9) centavos += 10;
+  if (centavos < 19) centavos = 19;
+  return centavos / 100;
 }
 
 /** Arredonda para cima: menor valor terminado em ,99 que seja >= valor. */
@@ -53,7 +52,7 @@ function arredondar99Cima(valor) {
 
 /** NOVO PREÇO + SUGESTÃO DIFERENÇA — regras 10/12/2026 (substituem as antigas).
  * Margens no sistema estão em percentual (ex.: 10,92 = 10,92%), por isso
- * as fórmulas dividem a margem por 100. Regras avaliadas na ordem 01→07;
+ * as fórmulas dividem a margem por 100. Regras avaliadas na ordem 01→09;
  * vale a primeira que se aplicar. `anterior` não é mais usado no cálculo
  * (mantido na assinatura por compatibilidade com as chamadas existentes).
  * Retorna:
@@ -62,7 +61,7 @@ function arredondar99Cima(valor) {
  *   cor/texto: cores das duas colunas (verde quando novo é 0, bege no resto)
  *   diagnostico: 'CUSTO > TABELADO' quando a regra 01 detecta custo atual
  *     acima do custo tabelado (ou null, e vale o diagnóstico normal).
- *   regra: número da regra aplicada (1–8; null sem custo atual). A tabela
+ *   regra: número da regra aplicada (1–9; null sem custo atual). A tabela
  *     mostra esse número no botão da primeira coluna (no lugar do "+").
  * ctx: { categoria, familia, tabelado, curvaA } — ver contextoRegra().
  * Sem custo atual não há como calcular: sugestao e novo voltam null ("—"). */
@@ -135,20 +134,28 @@ function calcularNovoPreco(linha, anterior, atual, ctx = {}) {
     regra = 6;
   }
 
-  // Regra 07 — PEPSICO (385): igual à regra 06.
-  if (temporario === null && codigo === '385') {
+  // Regra 07 — CEREAIS: margem praticada, senão alvo, senão 45%.
+  if (temporario === null && categoria === 'CEREAIS') {
     const m = praticada > 0 ? praticada : (alvo > 0 ? alvo : 45);
     sugestao = precoPorMargem(m);
     temporario = arredondar99(sugestao);
     regra = 7;
   }
 
-  // Regra 08 — demais: margem alvo, senão praticada, senão 45%.
+  // Regra 08 — PEPSICO (385): igual às regras 06/07.
+  if (temporario === null && codigo === '385') {
+    const m = praticada > 0 ? praticada : (alvo > 0 ? alvo : 45);
+    sugestao = precoPorMargem(m);
+    temporario = arredondar99(sugestao);
+    regra = 8;
+  }
+
+  // Regra 09 — demais: margem alvo, senão praticada, senão 45%.
   if (temporario === null) {
     const m = alvo > 0 ? alvo : (praticada > 0 ? praticada : 45);
     sugestao = precoPorMargem(m);
     temporario = arredondar99(sugestao);
-    regra = 8;
+    regra = 9;
   }
 
   // NOVO PREÇO = 0,00 (verde) quando igual ao preço on-line.
@@ -192,7 +199,7 @@ const CAMPOS_TEXTO = ['loja', 'cod_fornecedor', 'fornecedor', 'numero_nf',
 const CAMPOS_NUMERO = ['custo_anterior', 'margem_lucro', 'custo_atual',
   'custo_gerencial', 'preco_online', 'preco_offline'];
 
-// Aba Regras: texto das regras 01 a 08 do NOVO PREÇO / SUGESTÃO DIFERENÇA
+// Aba Regras: texto das regras 01 a 09 do NOVO PREÇO / SUGESTÃO DIFERENÇA
 // (documento de regras revisado em 15/12/2026).
 const REGRAS = [
   {
@@ -218,7 +225,7 @@ const REGRAS = [
         PERFUMARIA no último mês completo com valor (novembro/2026).</p>
       <p><b>SUGESTÃO DIFERENÇA</b> = ((40/100) × Custo Atual) + Custo Atual.</p>
       <p><b>VALOR_TEMPORARIO</b> = ((40/100) × Custo Atual) + Custo Atual,
-        com arredondamento 99 normal.</p>
+        com arredondamento terminado em ,19 a ,99.</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -230,7 +237,7 @@ const REGRAS = [
     corpo: `
       <p><b>SUGESTÃO DIFERENÇA</b> = ((50/100) × Custo Atual) + Custo Atual.</p>
       <p><b>VALOR_TEMPORARIO</b> = ((50/100) × Custo Atual) + Custo Atual,
-        com arredondamento 99 normal.</p>
+        com arredondamento terminado em ,19 a ,99.</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -242,7 +249,7 @@ const REGRAS = [
     corpo: `
       <p><b>SUGESTÃO DIFERENÇA</b> = ((40/100) × Custo Atual) + Custo Atual.</p>
       <p><b>VALOR_TEMPORARIO</b> = ((40/100) × Custo Atual) + Custo Atual,
-        com arredondamento 99 normal.</p>
+        com arredondamento terminado em ,19 a ,99.</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -254,7 +261,7 @@ const REGRAS = [
     corpo: `
       <p><b>SUGESTÃO DIFERENÇA</b> = ((20/100) × Custo Atual) + Custo Atual.</p>
       <p><b>VALOR_TEMPORARIO</b> = ((20/100) × Custo Atual) + Custo Atual,
-        com arredondamento 99 normal.</p>
+        com arredondamento terminado em ,19 a ,99.</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -271,7 +278,7 @@ const REGRAS = [
         <li>Senão → ((45/100) × Custo Atual) + Custo Atual.</li>
       </ul>
       <p><b>VALOR_TEMPORARIO</b> = mesmo cálculo da SUGESTÃO DIFERENÇA,
-        com arredondamento 99 normal.</p>
+        com arredondamento terminado em ,19 a ,99.</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -279,7 +286,7 @@ const REGRAS = [
   },
   {
     numero: '07',
-    titulo: 'Regra 07 — Produto do fornecedor 385 - PEPSICO DO BRASIL LTDA',
+    titulo: 'Regra 07 — Produto da categoria CEREAIS',
     corpo: `
       <p><b>SUGESTÃO DIFERENÇA</b>:</p>
       <ul>
@@ -288,7 +295,7 @@ const REGRAS = [
         <li>Senão → ((45/100) × Custo Atual) + Custo Atual.</li>
       </ul>
       <p><b>VALOR_TEMPORARIO</b> = mesmo cálculo da SUGESTÃO DIFERENÇA,
-        com arredondamento 99 normal.</p>
+        com arredondamento terminado em ,19 a ,99.</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -296,7 +303,24 @@ const REGRAS = [
   },
   {
     numero: '08',
-    titulo: 'Regra 08 — Demais produtos (nenhuma regra anterior aplicada)',
+    titulo: 'Regra 08 — Produto do fornecedor 385 - PEPSICO DO BRASIL LTDA',
+    corpo: `
+      <p><b>SUGESTÃO DIFERENÇA</b>:</p>
+      <ul>
+        <li>Se MARGEM PRATICADA &gt; 0 → ((MARGEM PRATICADA / 100) × Custo Atual) + Custo Atual;</li>
+        <li>Senão, se MARGEM ALVO &gt; 0 → ((MARGEM ALVO / 100) × Custo Atual) + Custo Atual;</li>
+        <li>Senão → ((45/100) × Custo Atual) + Custo Atual.</li>
+      </ul>
+      <p><b>VALOR_TEMPORARIO</b> = mesmo cálculo da SUGESTÃO DIFERENÇA,
+        com arredondamento terminado em ,19 a ,99.</p>
+      <ul>
+        <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
+        <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
+      </ul>`,
+  },
+  {
+    numero: '09',
+    titulo: 'Regra 09 — Demais produtos (nenhuma regra anterior aplicada)',
     corpo: `
       <p><b>SUGESTÃO DIFERENÇA</b>:</p>
       <ul>
@@ -305,7 +329,7 @@ const REGRAS = [
         <li>Senão → ((45/100) × Custo Atual) + Custo Atual.</li>
       </ul>
       <p><b>VALOR_TEMPORARIO</b> = mesmo cálculo da SUGESTÃO DIFERENÇA,
-        com arredondamento 99 normal.</p>
+        com arredondamento terminado em ,19 a ,99.</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -315,14 +339,15 @@ const REGRAS = [
 
 const REGRAS_OBSERVACOES = `
   <ul>
-    <li>As regras são avaliadas na ordem <b>01 → 08</b> e vale a <b>primeira regra
+    <li>As regras são avaliadas na ordem <b>01 → 09</b> e vale a <b>primeira regra
       que se aplicar</b> ao produto. A primeira coluna da tabela (REGRA) mostra o
       número da regra aplicada na linha.</li>
     <li><b>MARGEM PRATICADA e MARGEM ALVO estão em percentual</b> (ex.: 10,92 = 10,92%).
       Por isso, nas fórmulas, a margem é dividida por 100: (MARGEM / 100).</li>
-    <li><b>Arredondamento 99 normal</b> no VALOR_TEMPORARIO das regras 02 a 08:
-      arredonda para o valor terminado em ,99 mais próximo (ex.: 3,39 vira 2,99;
-      3,60 vira 3,99). Na regra 01 o preço tabelado é usado como está, sem arredondar.</li>
+    <li><b>Arredondamento terminado em 9</b> no VALOR_TEMPORARIO das regras 02 a 09:
+      arredonda para cima ao valor terminado em ,19, ,29, ,39, ,49, ,59, ,69, ,79, ,89 ou ,99
+      (ex.: 3,33 vira 3,39; 3,60 vira 3,69; ,09 vira ,19).
+      Na regra 01 o preço tabelado é usado como está, sem arredondar.</li>
     <li><b>NOVO PREÇO = 0,00</b> significa "manter o preço on-line atual" (sem alteração),
       fundo verde claro. Nos demais casos, fundo bege. A SUGESTÃO DIFERENÇA usa as
       mesmas cores.</li>
