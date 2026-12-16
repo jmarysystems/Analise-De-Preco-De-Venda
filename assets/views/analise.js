@@ -31,12 +31,17 @@ const difOnAnt = (linha) => {
 };
 
 /** Arredonda ao valor terminado em ,49/,59/,99 (regra 16/12/2026).
- * ,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99. */
-function arredondar99(valor) {
+ * ,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99.
+ * Exceção (16/12/2026): produto que NÃO é Curva A com centavos
+ * ,55 a ,98 → ,99 (ou seja, ,55–,59 vira ,99 em vez de ,59).
+ * Curva A: 80% do valor de venda de cada categoria no último mês
+ * completo com valor (novembro/2026) — ver carregarReferencias(). */
+function arredondar99(valor, curvaA = false) {
   const v = Number(valor) || 0;
   if (v <= 0) return 0;
   const base = Math.floor(v);
   const centavos = Math.round((v - base) * 100);
+  if (!curvaA && centavos >= 55 && centavos <= 98) return base + 0.99;
   if (centavos <= 49) return base + 0.49;
   if (centavos <= 59) return base + 0.59;
   return base + 0.99;
@@ -102,28 +107,28 @@ function calcularNovoPreco(linha, anterior, atual, ctx = {}) {
   // Regra 02 — PERFUMARIA Curva A da categoria: custo + 40%.
   if (temporario === null && categoria === 'PERFUMARIA' && ctx.curvaA) {
     sugestao = precoPorMargem(40);
-    temporario = arredondar99(sugestao);
+    temporario = arredondar99(sugestao, ctx.curvaA);
     regra = 2;
   }
 
   // Regra 03 — PERFUMARIA fora da Curva A: custo + 50%.
   if (temporario === null && categoria === 'PERFUMARIA') {
     sugestao = precoPorMargem(50);
-    temporario = arredondar99(sugestao);
+    temporario = arredondar99(sugestao, ctx.curvaA);
     regra = 3;
   }
 
   // Regra 04 — família começa com IOG (cobre IOGURTE e IOG): custo + 40%.
   if (temporario === null && familia.startsWith('IOG')) {
     sugestao = precoPorMargem(40);
-    temporario = arredondar99(sugestao);
+    temporario = arredondar99(sugestao, ctx.curvaA);
     regra = 4;
   }
 
   // Regra 05 — família começa com LEITE PASTEURIZAD (singular/plural): +20%.
   if (temporario === null && familia.startsWith('LEITE PASTEURIZAD')) {
     sugestao = precoPorMargem(20);
-    temporario = arredondar99(sugestao);
+    temporario = arredondar99(sugestao, ctx.curvaA);
     regra = 5;
   }
 
@@ -131,7 +136,7 @@ function calcularNovoPreco(linha, anterior, atual, ctx = {}) {
   if (temporario === null && categoria === 'HORTIFRUTI') {
     const m = praticada > 0 ? praticada : (alvo > 0 ? alvo : 45);
     sugestao = precoPorMargem(m);
-    temporario = arredondar99(sugestao);
+    temporario = arredondar99(sugestao, ctx.curvaA);
     regra = 6;
   }
 
@@ -139,7 +144,7 @@ function calcularNovoPreco(linha, anterior, atual, ctx = {}) {
   if (temporario === null && categoria === 'CEREAIS') {
     const m = praticada > 0 ? praticada : (alvo > 0 ? alvo : 45);
     sugestao = precoPorMargem(m);
-    temporario = arredondar99(sugestao);
+    temporario = arredondar99(sugestao, ctx.curvaA);
     regra = 7;
   }
 
@@ -147,7 +152,7 @@ function calcularNovoPreco(linha, anterior, atual, ctx = {}) {
   if (temporario === null && codigo === '385') {
     const m = praticada > 0 ? praticada : (alvo > 0 ? alvo : 45);
     sugestao = precoPorMargem(m);
-    temporario = arredondar99(sugestao);
+    temporario = arredondar99(sugestao, ctx.curvaA);
     regra = 8;
   }
 
@@ -155,7 +160,7 @@ function calcularNovoPreco(linha, anterior, atual, ctx = {}) {
   if (temporario === null) {
     const m = alvo > 0 ? alvo : (praticada > 0 ? praticada : 45);
     sugestao = precoPorMargem(m);
-    temporario = arredondar99(sugestao);
+    temporario = arredondar99(sugestao, ctx.curvaA);
     regra = 9;
   }
 
@@ -226,7 +231,9 @@ const REGRAS = [
         PERFUMARIA no último mês completo com valor (novembro/2026).</p>
       <p><b>SUGESTÃO DIFERENÇA</b> = ((40/100) × Custo Atual) + Custo Atual.</p>
       <p><b>VALOR_TEMPORARIO</b> = ((40/100) × Custo Atual) + Custo Atual,
-        com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).</p>
+        com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).
+        Produto que <b>não é Curva A</b> (Curva A = 80% do valor de venda de cada categoria
+        em novembro/2026, último mês completo com valor): centavos de ,55 a ,98 → ,99.</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -238,7 +245,9 @@ const REGRAS = [
     corpo: `
       <p><b>SUGESTÃO DIFERENÇA</b> = ((50/100) × Custo Atual) + Custo Atual.</p>
       <p><b>VALOR_TEMPORARIO</b> = ((50/100) × Custo Atual) + Custo Atual,
-        com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).</p>
+        com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).
+        Produto que <b>não é Curva A</b> (Curva A = 80% do valor de venda de cada categoria
+        em novembro/2026, último mês completo com valor): centavos de ,55 a ,98 → ,99.</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -250,7 +259,9 @@ const REGRAS = [
     corpo: `
       <p><b>SUGESTÃO DIFERENÇA</b> = ((40/100) × Custo Atual) + Custo Atual.</p>
       <p><b>VALOR_TEMPORARIO</b> = ((40/100) × Custo Atual) + Custo Atual,
-        com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).</p>
+        com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).
+        Produto que <b>não é Curva A</b> (Curva A = 80% do valor de venda de cada categoria
+        em novembro/2026, último mês completo com valor): centavos de ,55 a ,98 → ,99.</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -262,7 +273,9 @@ const REGRAS = [
     corpo: `
       <p><b>SUGESTÃO DIFERENÇA</b> = ((20/100) × Custo Atual) + Custo Atual.</p>
       <p><b>VALOR_TEMPORARIO</b> = ((20/100) × Custo Atual) + Custo Atual,
-        com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).</p>
+        com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).
+        Produto que <b>não é Curva A</b> (Curva A = 80% do valor de venda de cada categoria
+        em novembro/2026, último mês completo com valor): centavos de ,55 a ,98 → ,99.</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -279,7 +292,9 @@ const REGRAS = [
         <li>Senão → ((45/100) × Custo Atual) + Custo Atual.</li>
       </ul>
       <p><b>VALOR_TEMPORARIO</b> = mesmo cálculo da SUGESTÃO DIFERENÇA,
-        com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).</p>
+        com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).
+        Produto que <b>não é Curva A</b> (Curva A = 80% do valor de venda de cada categoria
+        em novembro/2026, último mês completo com valor): centavos de ,55 a ,98 → ,99.</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -296,7 +311,9 @@ const REGRAS = [
         <li>Senão → ((45/100) × Custo Atual) + Custo Atual.</li>
       </ul>
       <p><b>VALOR_TEMPORARIO</b> = mesmo cálculo da SUGESTÃO DIFERENÇA,
-        com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).</p>
+        com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).
+        Produto que <b>não é Curva A</b> (Curva A = 80% do valor de venda de cada categoria
+        em novembro/2026, último mês completo com valor): centavos de ,55 a ,98 → ,99.</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -313,7 +330,9 @@ const REGRAS = [
         <li>Senão → ((45/100) × Custo Atual) + Custo Atual.</li>
       </ul>
       <p><b>VALOR_TEMPORARIO</b> = mesmo cálculo da SUGESTÃO DIFERENÇA,
-        com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).</p>
+        com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).
+        Produto que <b>não é Curva A</b> (Curva A = 80% do valor de venda de cada categoria
+        em novembro/2026, último mês completo com valor): centavos de ,55 a ,98 → ,99.</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -330,7 +349,9 @@ const REGRAS = [
         <li>Senão → ((45/100) × Custo Atual) + Custo Atual.</li>
       </ul>
       <p><b>VALOR_TEMPORARIO</b> = mesmo cálculo da SUGESTÃO DIFERENÇA,
-        com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).</p>
+        com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).
+        Produto que <b>não é Curva A</b> (Curva A = 80% do valor de venda de cada categoria
+        em novembro/2026, último mês completo com valor): centavos de ,55 a ,98 → ,99.</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -1090,7 +1111,7 @@ export async function render(raiz, ctx) {
   async function carregarReferencias() {
     const refs = {
       porSku: new Map(), tabeladoPorProduto: new Map(), tabeladoPorSku: new Map(),
-      curvaAPerfumaria: new Set(),
+      curvaA: new Set(),
     };
     try {
       // 1) produtos dos SKUs da tela -> categoria_id / familia_id
@@ -1159,47 +1180,65 @@ export async function render(raiz, ctx) {
           if (t.codigo_claeck) refs.tabeladoPorSku.set(String(t.codigo_claeck), item);
         }
       }
-      // 3) Curva A da PERFUMARIA: 80% do valor de venda da categoria
-      // em novembro/2026 (último mês completo com valor de venda).
-      const { data: catPerf } = await sb.from('arm_categorias')
-        .select('id').ilike('descricao', 'PERFUMARIA').maybeSingle();
-      if (catPerf?.id) {
-        const perf = [];
-        let ultimoId = null;
-        for (;;) {
-          let q = sb.from('produtos').select('id, sku')
-            .eq('categoria_id', catPerf.id).order('id').limit(1000);
-          if (ultimoId) q = q.gt('id', ultimoId);
-          const { data, error } = await q;
-          if (error) throw new Error(error.message);
-          if (!data || !data.length) break;
-          perf.push(...data);
-          ultimoId = data[data.length - 1].id;
-          if (data.length < 1000) break;
-        }
-        const skuPorId = new Map(perf.map((p) => [p.id, String(p.sku)]));
-        const vendaPorProduto = new Map();
-        const ids = perf.map((p) => p.id);
-        for (let i = 0; i < ids.length; i += 200) {
-          const { data, error } = await sb.from('produto_vendas_mensais')
-            .select('produto_id, valor_venda')
-            .eq('ano', 2026).eq('mes', 11)
-            .in('produto_id', ids.slice(i, i + 200));
-          if (error) throw new Error(error.message);
-          for (const v of data || []) {
-            vendaPorProduto.set(v.produto_id,
-              (vendaPorProduto.get(v.produto_id) || 0) + (Number(v.valor_venda) || 0));
+      // 3) Curva A geral (todas as categorias): produtos que, ordenados
+      // pelo valor de venda de novembro/2026 (último mês completo com
+      // valor; soma das lojas por produto), acumulam 80% do valor de
+      // venda da própria categoria. A regra 02 (PERFUMARIA Curva A) usa
+      // o mesmo conjunto filtrado pela categoria no contextoRegra() —
+      // equivalência conferida em 16/12/2026: 936 SKUs na PERFUMARIA.
+      // Caminho leve medido em 16/12/2026: vendas do mês com embed de
+      // produtos (sku, categoria_id) — 28.190 linhas / 11.403 produtos —
+      // paginadas por chave em 16 partições pelo 1º dígito hexadecimal
+      // do id, 4 partições em paralelo (~10s medidos via REST; sequencial
+      // seriam 29 páginas). Evita baixar os 116 mil produtos e evita
+      // offset profundo.
+      {
+        const vendaPorProduto = new Map(); // produto_id -> {sku, categoria_id, valor}
+        const particoes = '0123456789abcdef'.split('');
+        const limite = (d) => `${d}0000000-0000-0000-0000-000000000000`;
+        const carregarParticao = async (d, i) => {
+          let ultimoId = null;
+          for (;;) {
+            let q = sb.from('produto_vendas_mensais')
+              .select('id, produto_id, valor_venda, produtos(sku, categoria_id)')
+              .eq('ano', 2026).eq('mes', 11)
+              .order('id').limit(1000);
+            if (ultimoId) q = q.gt('id', ultimoId);
+            else q = q.gte('id', limite(d));
+            if (i < particoes.length - 1) q = q.lt('id', limite(particoes[i + 1]));
+            const { data, error } = await q;
+            if (error) throw new Error(error.message);
+            if (!data || !data.length) break;
+            for (const v of data) {
+              const atual = vendaPorProduto.get(v.produto_id)
+                || { sku: String(v.produtos?.sku || ''),
+                     categoria_id: v.produtos?.categoria_id || null, valor: 0 };
+              atual.valor += Number(v.valor_venda) || 0;
+              vendaPorProduto.set(v.produto_id, atual);
+            }
+            ultimoId = data[data.length - 1].id;
+            if (data.length < 1000) break;
           }
+        };
+        for (let i = 0; i < particoes.length; i += 4) {
+          await Promise.all(particoes.slice(i, i + 4)
+            .map((d, j) => carregarParticao(d, i + j)));
         }
-        const ordenados = [...vendaPorProduto.entries()]
-          .filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
-        const totalPerf = ordenados.reduce((s2, [, v]) => s2 + v, 0);
-        let acum = 0;
-        for (const [pid, v] of ordenados) {
-          acum += v;
-          const sku = skuPorId.get(pid);
-          if (sku) refs.curvaAPerfumaria.add(sku);
-          if (acum >= totalPerf * 0.8) break;
+        const porCategoria = new Map();
+        for (const item of vendaPorProduto.values()) {
+          if (!item.categoria_id || !item.sku || item.valor <= 0) continue;
+          if (!porCategoria.has(item.categoria_id)) porCategoria.set(item.categoria_id, []);
+          porCategoria.get(item.categoria_id).push(item);
+        }
+        for (const itens of porCategoria.values()) {
+          itens.sort((a, b) => b.valor - a.valor);
+          const total = itens.reduce((soma, x) => soma + x.valor, 0);
+          let acumulado = 0;
+          for (const item of itens) {
+            acumulado += item.valor;
+            refs.curvaA.add(item.sku);
+            if (acumulado >= total * 0.8) break;
+          }
         }
       }
     } catch (erro) {
@@ -1213,7 +1252,7 @@ export async function render(raiz, ctx) {
   function contextoRegra(l) {
     const refs = referencias || {
       porSku: new Map(), tabeladoPorProduto: new Map(), tabeladoPorSku: new Map(),
-      curvaAPerfumaria: new Set(),
+      curvaA: new Set(),
     };
     const prod = refs.porSku.get(String(l.sku || '')) || {};
     const tabelado = String(l.cod_fornecedor || '').trim() === '14'
@@ -1221,7 +1260,7 @@ export async function render(raiz, ctx) {
         || refs.tabeladoPorSku.get(String(l.sku || '')) || null)
       : null;
     return { categoria: prod.categoria || '', familia: prod.familia || '', tabelado,
-      curvaA: refs.curvaAPerfumaria.has(String(l.sku || '')) };
+      curvaA: refs.curvaA.has(String(l.sku || '')) };
   }
 
   // opções de Categoria/Subcategoria/Família a partir dos produtos da tela;
