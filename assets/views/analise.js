@@ -30,15 +30,16 @@ const difOnAnt = (linha) => {
   return on > 0 && ant > 0 ? on - ant : null;
 };
 
-/** Arredonda para cima ao valor terminado em ,X9 (,19 a ,99). */
+/** Arredonda ao valor terminado em ,49/,59/,99 (regra 16/12/2026).
+ * ,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99. */
 function arredondar99(valor) {
   const v = Number(valor) || 0;
   if (v <= 0) return 0;
-  // Terminado em ,19/,29/.../,99 para cima (3,33→3,39; 3,60→3,69; ,09→,19).
-  let centavos = Math.ceil((v * 100 - 9) / 10 - 1e-9) * 10 + 9;
-  if (centavos % 100 === 9) centavos += 10;
-  if (centavos < 19) centavos = 19;
-  return centavos / 100;
+  const base = Math.floor(v);
+  const centavos = Math.round((v - base) * 100);
+  if (centavos <= 49) return base + 0.49;
+  if (centavos <= 59) return base + 0.59;
+  return base + 0.99;
 }
 
 /** Arredonda para cima: menor valor terminado em ,99 que seja >= valor. */
@@ -225,7 +226,7 @@ const REGRAS = [
         PERFUMARIA no último mês completo com valor (novembro/2026).</p>
       <p><b>SUGESTÃO DIFERENÇA</b> = ((40/100) × Custo Atual) + Custo Atual.</p>
       <p><b>VALOR_TEMPORARIO</b> = ((40/100) × Custo Atual) + Custo Atual,
-        com arredondamento terminado em ,19 a ,99.</p>
+        com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -237,7 +238,7 @@ const REGRAS = [
     corpo: `
       <p><b>SUGESTÃO DIFERENÇA</b> = ((50/100) × Custo Atual) + Custo Atual.</p>
       <p><b>VALOR_TEMPORARIO</b> = ((50/100) × Custo Atual) + Custo Atual,
-        com arredondamento terminado em ,19 a ,99.</p>
+        com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -249,7 +250,7 @@ const REGRAS = [
     corpo: `
       <p><b>SUGESTÃO DIFERENÇA</b> = ((40/100) × Custo Atual) + Custo Atual.</p>
       <p><b>VALOR_TEMPORARIO</b> = ((40/100) × Custo Atual) + Custo Atual,
-        com arredondamento terminado em ,19 a ,99.</p>
+        com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -261,7 +262,7 @@ const REGRAS = [
     corpo: `
       <p><b>SUGESTÃO DIFERENÇA</b> = ((20/100) × Custo Atual) + Custo Atual.</p>
       <p><b>VALOR_TEMPORARIO</b> = ((20/100) × Custo Atual) + Custo Atual,
-        com arredondamento terminado em ,19 a ,99.</p>
+        com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -278,7 +279,7 @@ const REGRAS = [
         <li>Senão → ((45/100) × Custo Atual) + Custo Atual.</li>
       </ul>
       <p><b>VALOR_TEMPORARIO</b> = mesmo cálculo da SUGESTÃO DIFERENÇA,
-        com arredondamento terminado em ,19 a ,99.</p>
+        com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -295,7 +296,7 @@ const REGRAS = [
         <li>Senão → ((45/100) × Custo Atual) + Custo Atual.</li>
       </ul>
       <p><b>VALOR_TEMPORARIO</b> = mesmo cálculo da SUGESTÃO DIFERENÇA,
-        com arredondamento terminado em ,19 a ,99.</p>
+        com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -312,7 +313,7 @@ const REGRAS = [
         <li>Senão → ((45/100) × Custo Atual) + Custo Atual.</li>
       </ul>
       <p><b>VALOR_TEMPORARIO</b> = mesmo cálculo da SUGESTÃO DIFERENÇA,
-        com arredondamento terminado em ,19 a ,99.</p>
+        com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -329,7 +330,7 @@ const REGRAS = [
         <li>Senão → ((45/100) × Custo Atual) + Custo Atual.</li>
       </ul>
       <p><b>VALOR_TEMPORARIO</b> = mesmo cálculo da SUGESTÃO DIFERENÇA,
-        com arredondamento terminado em ,19 a ,99.</p>
+        com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
