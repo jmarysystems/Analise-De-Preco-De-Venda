@@ -1088,18 +1088,49 @@ export async function render(raiz, ctx) {
   }
 
   // ---------------------------------------------------------------- dados
-  async function carregar() {
-    const { data, error } = await sb.from('preco_analises')
-      .select('*')
-      .order('data', { ascending: false })
-      .limit(5000);
+  // O PostgREST devolve no máximo 1000 linhas por requisição: um
+  // .limit(5000) sozinho só traz as 1000 mais recentes (um dia cheio) e o
+  // filtro Data dos dias anteriores ficava vazio. Paginar com range().
+  async function buscarAnalises(aplicar, maximo = Infinity) {
+    const todas = [];
+    for (let inicio = 0; todas.length < maximo; inicio += 1000) {
+      const fim = Math.min(inicio + 999, maximo - 1);
+      let q = sb.from('preco_analises').select('*')
+        .order('data', { ascending: false })
+        .order('id', { ascending: false })
+        .range(inicio, fim);
+      if (aplicar) q = aplicar(q);
+      const { data, error } = await q;
+      if (error) throw new Error(error.message);
+      todas.push(...(data || []));
+      if (!data || data.length < fim - inicio + 1) break;
+    }
+    return todas;
+  }
 
-    if (error) throw new Error(error.message);
-    linhas = data || [];
+  async function carregar() {
+    linhas = await buscarAnalises(null, 5000);
     mapaDivergentes = null;
     await carregarReferencias();
     preencherFornecedores();
     preencherClassificacoes();
+    desenhar();
+  }
+
+  // Dia fora das 5000 mais recentes: buscar o dia inteiro no servidor e
+  // juntar às linhas já carregadas (sem duplicar), para o filtro Data
+  // funcionar em qualquer dia, não só nos recentes.
+  async function carregarDia(dataAlvo) {
+    const doDia = await buscarAnalises((q) => q.eq('data', dataAlvo));
+    const ids = new Set(linhas.map((l) => l.id));
+    const novas = doDia.filter((l) => !ids.has(l.id));
+    if (novas.length) {
+      linhas = [...linhas, ...novas];
+      mapaDivergentes = null;
+      await carregarReferencias();
+      preencherFornecedores();
+      preencherClassificacoes();
+    }
     desenhar();
   }
 
@@ -2217,9 +2248,7 @@ export async function render(raiz, ctx) {
     botao.textContent = 'Gerando…';
 
     try {
-      const { data, error } = await sb.from('preco_analises')
-        .select('*').eq('data', dataFiltro);
-      if (error) throw new Error(error.message);
+      const data = await buscarAnalises((q) => q.eq('data', dataFiltro));
       if (!data?.length) {
         ui.toast('Nenhum movimento nesse dia.', 'erro');
         return;
@@ -2642,7 +2671,16 @@ export async function render(raiz, ctx) {
     preencherClassificacoes();
     desenhar();
   });
-  campoData.addEventListener('change', () => { dataFiltro = campoData.value; desenhar(); });
+  campoData.addEventListener('change', async () => {
+    dataFiltro = campoData.value;
+    if (!dataFiltro) { desenhar(); return; }
+    try {
+      await carregarDia(dataFiltro);
+    } catch (erro) {
+      ui.toast(`Não foi possível carregar o dia: ${erro.message}`, 'erro');
+      desenhar();
+    }
+  });
   selVariacao.addEventListener('change', () => { variacao = selVariacao.value; desenhar(); });
   selPeriodo.addEventListener('change', () => { periodo = selPeriodo.value; desenhar(); });
   selOrdenar.addEventListener('change', () => { ordenar = selOrdenar.value; desenhar(); });
