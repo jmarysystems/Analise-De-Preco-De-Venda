@@ -398,6 +398,11 @@ export async function render(raiz, ctx) {
   let variacao = '';       // '' | custo_maior | custo_menor | margem_*
   let ordenar = 'data';    // data | sku | margem
   let ocupado = false;
+  // Paginação só da exibição: desenha 100 linhas por vez ("Carregar
+  // mais"), sem mudar busca/filtros — o dia inteiro continua vindo do
+  // servidor e impressão/exportação usam a lista filtrada completa.
+  const PAGINA = 100;
+  let exibidas = PAGINA;
 
   raiz.innerHTML = `
     <div class="abas-filtro" role="tablist" style="margin-bottom:16px">
@@ -1492,8 +1497,12 @@ export async function render(raiz, ctx) {
     return lista;
   }
 
-  function desenhar() {
+  // Toda chamada comum (filtro, carga, dia) volta para as primeiras 100;
+  // só o botão "Carregar mais" mantém e amplia o que já está exibido.
+  function desenhar(manterExibidas = false) {
+    if (!manterExibidas) exibidas = PAGINA;
     const lista = filtradas();
+    const visiveis = lista.slice(0, exibidas);
     resumo.textContent = `${ui.num(lista.length, 0)} linha(s)`;
 
     if (!lista.length) {
@@ -1543,7 +1552,7 @@ export async function render(raiz, ctx) {
           </tr>
         </thead>
         <tbody>
-          ${lista.map((l) => {
+          ${visiveis.map((l) => {
             const anterior = Number(l.custo_anterior) || 0;
             const atual = Number(l.custo_atual) || 0;
             const variacaoPct = anterior ? ((atual - anterior) / anterior) * 100 : null;
@@ -1621,7 +1630,10 @@ export async function render(raiz, ctx) {
           <th colspan="11" class="num">Variação total de custo</th>
           <th colspan="13" class="num">${moeda(variacaoCusto)}</th>
         </tr></tfoot>
-      </table></div>`;
+      </table></div>
+      ${visiveis.length < lista.length ? `<div style="display:flex;justify-content:center;margin-top:12px">
+        <button type="button" class="botao-pequeno" id="carregar-mais">
+          Carregar mais (${visiveis.length} de ${lista.length})</button></div>` : ''}`;
 
     ligar();
   }
@@ -2033,6 +2045,11 @@ export async function render(raiz, ctx) {
   }
 
   function ligar() {
+    alvo.querySelector('#carregar-mais')?.addEventListener('click', () => {
+      exibidas += PAGINA;
+      desenhar(true);
+    });
+
     for (const tr of alvo.querySelectorAll('tbody tr')) {
       tr.style.cursor = 'pointer';
       tr.addEventListener('click', (ev) => {
