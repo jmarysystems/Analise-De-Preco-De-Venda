@@ -1598,7 +1598,9 @@ export async function render(raiz, ctx) {
             <td>${ui.esc(siglaLoja(l.loja))}</td>
             <td class="mono">${ui.esc(l.sku || '')}</td>
             <td>${ui.esc(l.descricao || '')}</td>
-            <td>${ui.esc(l.embal_entrada || '—')}</td>
+            <td>${ui.esc(l.embal_entrada || '—')}
+              <button type="button" class="marcar" data-copiar="${ui.esc(l.id)}"
+                title="Copiar linha: SKU, descrição, custo atual, VENDA, novo preço">CP</button></td>
             <td class="num">${l.qtd_nf_entrada === null || l.qtd_nf_entrada === undefined
               ? '—' : Number(l.qtd_nf_entrada).toLocaleString('pt-BR', { maximumFractionDigits: 3 })}</td>
             ${(() => {
@@ -2080,6 +2082,45 @@ export async function render(raiz, ctx) {
         mostrarCadastro(tr);
         mostrarHistorico(tr);
         mostrarCompraVendaProduto(tr);
+      });
+    }
+
+    // Botão CP (coluna Embal. Entrada): copia a linha separada por TAB,
+    // pronta para colar em colunas do Excel:
+    // SKU, DESCRIÇÃO, (coluna vazia), CUSTO ATUAL, VENDA, NOVO PREÇO.
+    for (const b of alvo.querySelectorAll('[data-copiar]')) {
+      b.addEventListener('click', async () => {
+        const linha = linhas.find((x) => x.id === b.dataset.copiar);
+        if (!linha) return;
+
+        const np = calcularNovoPreco(linha, Number(linha.custo_anterior) || 0,
+          Number(linha.custo_atual) || 0, contextoRegra(linha));
+        const texto = [
+          linha.sku || '',
+          linha.descricao || '',
+          '',
+          linha.custo_atual === null || linha.custo_atual === undefined
+            ? '' : moeda(linha.custo_atual).replace(/\u00a0/g, ' '),
+          'VENDA',
+          np.novo === null ? '' : moeda(np.novo).replace(/\u00a0/g, ' '),
+        ].join('\t');
+
+        try {
+          await navigator.clipboard.writeText(texto);
+          ui.toast('Linha copiada.');
+        } catch {
+          // Sem permissão da área de transferência: caminho antigo.
+          const area = document.createElement('textarea');
+          area.value = texto;
+          area.style.position = 'fixed';
+          area.style.opacity = '0';
+          document.body.appendChild(area);
+          area.select();
+          const copiou = document.execCommand('copy');
+          area.remove();
+          ui.toast(copiou ? 'Linha copiada.' : 'Não foi possível copiar.',
+            copiou ? undefined : 'erro');
+        }
       });
     }
 
