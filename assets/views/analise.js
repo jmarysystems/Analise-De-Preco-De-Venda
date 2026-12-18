@@ -1113,8 +1113,30 @@ export async function render(raiz, ctx) {
     return todas;
   }
 
+  // Último dia com dados em preco_analises (uma linha só, barato).
+  async function ultimoDiaComDados() {
+    const { data, error } = await sb.from('preco_analises')
+      .select('data')
+      .order('data', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    return data?.data ? String(data.data).slice(0, 10) : '';
+  }
+
+  // A lista é sempre de um dia: o selecionado no filtro Data ou, ao
+  // iniciar / sem dia selecionado, o último dia com dados (que também
+  // preenche o campo, para ficar visível qual dia está listado).
+  // Carrega TODOS os produtos do dia (buscarAnalises pagina de 1000
+  // em 1000, sem teto); a exibição segue de 100 em 100.
   async function carregar() {
-    linhas = await buscarAnalises(null, 5000);
+    if (!dataFiltro) {
+      dataFiltro = await ultimoDiaComDados();
+      campoData.value = dataFiltro;
+    }
+    linhas = dataFiltro
+      ? await buscarAnalises((q) => q.eq('data', dataFiltro))
+      : [];
     mapaDivergentes = null;
     await carregarReferencias();
     preencherFornecedores();
@@ -1122,9 +1144,8 @@ export async function render(raiz, ctx) {
     desenhar();
   }
 
-  // Dia fora das 5000 mais recentes: buscar o dia inteiro no servidor e
-  // juntar às linhas já carregadas (sem duplicar), para o filtro Data
-  // funcionar em qualquer dia, não só nos recentes.
+  // Troca de dia: buscar TODOS os produtos do dia no servidor e juntar
+  // às linhas já carregadas (sem duplicar); dia já carregado só redesenha.
   async function carregarDia(dataAlvo) {
     const doDia = await buscarAnalises((q) => q.eq('data', dataAlvo));
     const ids = new Set(linhas.map((l) => l.id));
@@ -2690,8 +2711,13 @@ export async function render(raiz, ctx) {
   });
   campoData.addEventListener('change', async () => {
     dataFiltro = campoData.value;
-    if (!dataFiltro) { desenhar(); return; }
     try {
+      // Sem dia selecionado volta para o último dia com dados.
+      if (!dataFiltro) {
+        dataFiltro = await ultimoDiaComDados();
+        campoData.value = dataFiltro;
+        if (!dataFiltro) { desenhar(); return; }
+      }
       await carregarDia(dataFiltro);
     } catch (erro) {
       ui.toast(`Não foi possível carregar o dia: ${erro.message}`, 'erro');
