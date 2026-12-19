@@ -1,0 +1,35 @@
+name: Consulta CCG (GTIN)
+on:
+  workflow_dispatch:
+    inputs:
+      gtin: { description: 'GTIN/EAN', required: true }
+      cnpj: { description: 'CNPJ da loja (certificado)', required: false, default: '' }
+      request_id: { description: 'ID da solicitação (aba CCG)', required: false, default: '' }
+permissions:
+  contents: write
+concurrency:
+  group: ccg-consulta
+  cancel-in-progress: false
+jobs:
+  consultar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Consultar CCG com certificado A1 (Secrets)
+        env:
+          GTIN: ${{ inputs.gtin }}
+          CNPJ: ${{ inputs.cnpj }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          CCG_CERT_PFX_BASE64: ${{ secrets.CCG_CERT_PFX_BASE64 }}
+          CCG_CERT_SENHA: ${{ secrets.CCG_CERT_SENHA }}
+        run: node tools/ccg/consultar.mjs
+      - name: Gravar resultado no repositório
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ccg-resultados/
+          git diff --cached --quiet || git commit -m "CCG: resultado GTIN ${{ inputs.gtin }}"
+          git push
