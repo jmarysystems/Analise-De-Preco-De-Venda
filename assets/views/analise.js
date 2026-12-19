@@ -420,6 +420,8 @@ export async function render(raiz, ctx) {
         role="tab" aria-selected="false">Histórico de Custos</button>
       <button type="button" class="aba-filtro" data-aba-principal="compra-venda"
         role="tab" aria-selected="false">Compra X Venda</button>
+      <button type="button" class="aba-filtro" data-aba-principal="web"
+        role="tab" aria-selected="false">Web</button>
       <button type="button" id="alternar-filtros" title="Ocultar filtros"
         style="margin-left:auto;border:none;background:none;cursor:pointer;
           font-size:18px;line-height:1;padding:4px 10px;color:#334155">▲</button>
@@ -610,6 +612,32 @@ export async function render(raiz, ctx) {
       </div>
     </div>
 
+    <div id="painel-web" class="oculto">
+      <div class="cartao">
+        <div class="cartao-topo">
+          <h2>Web — pesquisa do produto</h2>
+          <span class="sub" id="web-resumo"></span>
+        </div>
+        <div class="grade grade-3" style="max-width:1000px;margin-bottom:12px">
+          <label class="campo"><span>EAN</span>
+            <input type="search" id="web-ean" placeholder="Ex.: 7896041154016"></label>
+          <label class="campo"><span>Descrição</span>
+            <input type="search" id="web-descricao" placeholder="Ex.: ERVILHA ODERICH 200G"></label>
+          <div style="display:flex;align-items:flex-end;gap:8px">
+            <button type="button" class="botao-primario" id="web-pesquisar">Pesquisar na Web</button>
+            <button type="button" class="botao-pequeno" id="web-atualizar"
+              title="Ignora o cache de 12h e pesquisa de novo">Atualizar</button>
+          </div>
+        </div>
+        <div id="web-conteudo" class="sub" style="padding:6px 2px">
+          Clique em uma linha da tabela Análise de alteração de preço e volte
+          nesta aba: a pesquisa é feita pelo EAN do cadastro (ou pela
+          descrição, quando não há EAN), com imagem, melhor preço, preço
+          médio de mercado e informações do produto.
+        </div>
+      </div>
+    </div>
+
     <div id="painel-historico" class="oculto">
       <div class="cartao">
         <div class="cartao-topo">
@@ -650,6 +678,7 @@ export async function render(raiz, ctx) {
   const painelHistorico = raiz.querySelector('#painel-historico');
   const painelCadastro = raiz.querySelector('#painel-cadastro');
   const painelCompraVenda = raiz.querySelector('#painel-compra-venda');
+  const painelWeb = raiz.querySelector('#painel-web');
   const regraConteudo = raiz.querySelector('#regra-conteudo');
 
   function mostrarRegra(chave) {
@@ -684,7 +713,9 @@ export async function render(raiz, ctx) {
     painelHistorico.classList.toggle('oculto', aba !== 'historico');
     painelCadastro.classList.toggle('oculto', aba !== 'cadastro');
     painelCompraVenda.classList.toggle('oculto', aba !== 'compra-venda');
+    painelWeb.classList.toggle('oculto', aba !== 'web');
     if (aba === 'compra-venda') carregarCompraVenda();
+    if (aba === 'web') carregarWebSePendente();
     // A seta só faz sentido na aba Análise de Preço (onde ficam os filtros).
     btnAlternarFiltros.style.display = aba === 'analise' ? '' : 'none';
   }
@@ -921,6 +952,517 @@ export async function render(raiz, ctx) {
       alvoCv.textContent = `Não foi possível gerar: ${e.message || e}`;
     }
   });
+
+  // ------------------------------------------- aba Web
+  // Pesquisa do produto clicado em fontes públicas sem chave:
+  // imagem/informações no Open Food Facts (e irmãos Beauty/Products/
+  // Pet Food Facts) pelo EAN; preços nas ofertas do Mercado Livre
+  // (API pública de busca) e nos preços observados do Open Prices.
+  // Cosmos/Google Shopping/Buscapé/Zoom entram como links (exigem
+  // chave ou não têm API pública). A pesquisa pesada só roda ao abrir
+  // a aba Web (ou no botão Pesquisar): clicar na linha só guarda o
+  // produto, sem travar a tabela. Resultado em cache local por 12h.
+  const webConteudo = raiz.querySelector('#web-conteudo');
+  const webResumo = raiz.querySelector('#web-resumo');
+  const webCampoEan = raiz.querySelector('#web-ean');
+  const webCampoDescricao = raiz.querySelector('#web-descricao');
+  let webProduto = null;   // {sku, produtoId, descricao, custoAtual, precoOnline, novoPreco}
+  let webPendente = false; // linha clicada ainda não pesquisada
+  let webPedido = 0;
+
+  function mostrarWebProduto(tr) {
+    webProduto = {
+      sku: tr.dataset.sku || '',
+      produtoId: tr.dataset.produto || '',
+      descricao: tr.dataset.descricao || '',
+      custoAtual: tr.dataset.custoAtual === '' ? null : Number(tr.dataset.custoAtual),
+      precoOnline: tr.dataset.precoOnline === '' ? null : Number(tr.dataset.precoOnline),
+      novoPreco: tr.dataset.novoPreco === '' ? null : Number(tr.dataset.novoPreco),
+    };
+    webPendente = true;
+    webResumo.textContent = `${webProduto.sku} — ${webProduto.descricao}`;
+    webCampoDescricao.value = webProduto.descricao;
+    webCampoEan.value = '';
+    if (!painelWeb.classList.contains('oculto')) carregarWebSePendente();
+  }
+
+  function carregarWebSePendente() {
+    if (!webPendente || !webProduto) return;
+    webPendente = false;
+    pesquisarWeb({ ean: '', descricao: webProduto.descricao, doCadastro: true });
+  }
+
+  raiz.querySelector('#web-pesquisar').addEventListener('click', () => {
+    webPendente = false;
+    pesquisarWeb({
+      ean: webCampoEan.value.replace(/\D/g, ''),
+      descricao: webCampoDescricao.value.trim(),
+      doCadastro: false,
+    });
+  });
+  raiz.querySelector('#web-atualizar').addEventListener('click', () => {
+    webPendente = false;
+    pesquisarWeb({
+      ean: webCampoEan.value.replace(/\D/g, ''),
+      descricao: webCampoDescricao.value.trim(),
+      doCadastro: !webCampoEan.value.trim(),
+      forcar: true,
+    });
+  });
+  for (const campo of [webCampoEan, webCampoDescricao]) {
+    campo.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') raiz.querySelector('#web-pesquisar').click();
+    });
+  }
+
+  async function webFetchJson(url, ms = 12000) {
+    const controle = new AbortController();
+    const relogio = setTimeout(() => controle.abort(), ms);
+    try {
+      const resp = await fetch(url, {
+        headers: { Accept: 'application/json' },
+        signal: controle.signal,
+      });
+      let dados = null;
+      try { dados = await resp.json(); } catch { /* corpo não-JSON */ }
+      return { ok: resp.ok, status: resp.status, dados };
+    } finally {
+      clearTimeout(relogio);
+    }
+  }
+
+  const webUrlSegura = (u) => {
+    const s = String(u || '').replace(/^http:/i, 'https:');
+    return /^https:\/\//i.test(s) ? s : '';
+  };
+
+  const WEB_BASES = [
+    { nome: 'Open Food Facts', host: 'world.openfoodfacts.org', pagina: 'https://br.openfoodfacts.org/produto/' },
+    { nome: 'Open Beauty Facts', host: 'world.openbeautyfacts.org', pagina: 'https://world.openbeautyfacts.org/product/' },
+    { nome: 'Open Products Facts', host: 'world.openproductsfacts.org', pagina: 'https://world.openproductsfacts.org/product/' },
+    { nome: 'Open Pet Food Facts', host: 'world.openpetfoodfacts.org', pagina: 'https://world.openpetfoodfacts.org/product/' },
+  ];
+  const WEB_CAMPOS = 'code,product_name,product_name_pt,generic_name,brands,quantity,'
+    + 'image_front_url,image_url,categories,labels,ingredients_text_pt,ingredients_text,'
+    + 'allergens,nutriscore_grade,nova_group,ecoscore_grade,countries,'
+    + 'manufacturing_places,emb_codes,packaging,serving_size,nutriments,'
+    + 'completeness,last_modified_t,link';
+
+  async function webBuscarNasBases(ean) {
+    for (const base of WEB_BASES) {
+      try {
+        const { dados } = await webFetchJson(
+          `https://${base.host}/api/v2/product/${encodeURIComponent(ean)}.json?fields=${WEB_CAMPOS}`,
+          9000);
+        if (dados && Number(dados.status) === 1 && dados.product) {
+          return { base, produto: dados.product };
+        }
+      } catch { /* base fora do ar: tenta a próxima */ }
+    }
+    return null;
+  }
+
+  async function webBuscarCandidatos(descricao) {
+    try {
+      const { dados } = await webFetchJson(
+        'https://world.openfoodfacts.org/cgi/search.pl?search_simple=1&action=process&json=1'
+        + `&page_size=8&fields=code,product_name,brands,quantity,image_front_small_url`
+        + `&search_terms=${encodeURIComponent(descricao)}`, 12000);
+      return (dados?.products || []).filter((p) => p.code);
+    } catch {
+      return [];
+    }
+  }
+
+  async function webPrecosMercadoLivre(termo) {
+    const { ok, status, dados } = await webFetchJson(
+      `https://api.mercadolibre.com/sites/MLB/search?limit=30&q=${encodeURIComponent(termo)}`,
+      12000);
+    if (!ok) throw new Error(`Mercado Livre respondeu ${status}`);
+    const vistos = new Set();
+    const ofertas = [];
+    for (const r of dados?.results || []) {
+      const preco = Number(r.price) || 0;
+      if (preco <= 0 || (r.currency_id && r.currency_id !== 'BRL')) continue;
+      const chave = `${(r.title || '').toLowerCase()}|${preco}`;
+      if (vistos.has(chave)) continue;
+      vistos.add(chave);
+      ofertas.push({
+        titulo: r.title || '',
+        preco,
+        precoOriginal: Number(r.original_price) || null,
+        link: webUrlSegura(r.permalink),
+        imagem: webUrlSegura(r.thumbnail),
+        vendedor: r.seller?.nickname || '',
+        freteGratis: !!r.shipping?.free_shipping,
+        vendidos: Number(r.sold_quantity) || 0,
+        condicao: r.condition === 'used' ? 'usado' : 'novo',
+      });
+    }
+    ofertas.sort((a, b) => a.preco - b.preco);
+    return ofertas;
+  }
+
+  async function webPrecosOpenPrices(ean) {
+    const { ok, status, dados } = await webFetchJson(
+      `https://prices.openfoodfacts.org/api/v1/prices?size=50&product_code=${encodeURIComponent(ean)}`,
+      12000);
+    if (!ok) throw new Error(`Open Prices respondeu ${status}`);
+    return (dados?.items || [])
+      .filter((p) => Number(p.price) > 0 && (!p.currency || p.currency === 'BRL'))
+      .map((p) => ({
+        preco: Number(p.price),
+        data: p.date || '',
+        local: p.location?.osm_name || p.location?.osm_display_name || '',
+        cidade: p.location?.osm_address_city || '',
+      }))
+      .sort((a, b) => a.preco - b.preco);
+  }
+
+  // Melhor/médio/mediana de uma lista de preços; o médio ignora
+  // extremos (kit/caixa fechada e anúncio errado) fora de
+  // 0,4×–2,5× a mediana, para não distorcer o preço de mercado.
+  function webEstatisticas(precos) {
+    const lista = [...precos].filter((p) => p > 0).sort((a, b) => a - b);
+    if (!lista.length) return null;
+    const meio = Math.floor(lista.length / 2);
+    const mediana = lista.length % 2
+      ? lista[meio] : (lista[meio - 1] + lista[meio]) / 2;
+    const centrais = lista.filter((p) => p >= mediana * 0.4 && p <= mediana * 2.5);
+    const base = centrais.length ? centrais : lista;
+    return {
+      quantidade: lista.length,
+      melhor: lista[0],
+      maior: lista[lista.length - 1],
+      mediana,
+      medio: base.reduce((s, p) => s + p, 0) / base.length,
+      medioQuantidade: base.length,
+    };
+  }
+
+  function webCacheLer(chave) {
+    try {
+      const tudo = JSON.parse(localStorage.getItem('web-cache-v1') || '{}');
+      const item = tudo[chave];
+      if (item && Date.now() - item.t < 12 * 3600 * 1000) return item.dados;
+    } catch { /* cache ilegível: pesquisa de novo */ }
+    return null;
+  }
+
+  function webCacheGravar(chave, dados) {
+    try {
+      const tudo = JSON.parse(localStorage.getItem('web-cache-v1') || '{}');
+      tudo[chave] = { t: Date.now(), dados };
+      const chaves = Object.keys(tudo);
+      if (chaves.length > 60) {
+        chaves.sort((a, b) => tudo[a].t - tudo[b].t)
+          .slice(0, chaves.length - 60).forEach((c) => delete tudo[c]);
+      }
+      localStorage.setItem('web-cache-v1', JSON.stringify(tudo));
+    } catch { /* sem espaço/permissão: segue sem cache */ }
+  }
+
+  async function pesquisarWeb({ ean, descricao, doCadastro, forcar = false }) {
+    const pedido = ++webPedido;
+    const titulo = webProduto && doCadastro
+      ? `${webProduto.sku} — ${webProduto.descricao}`
+      : (descricao || ean || '');
+    if (!ean && !descricao && !doCadastro) {
+      webConteudo.innerHTML = 'Informe o EAN ou a descrição para pesquisar.';
+      return;
+    }
+    webConteudo.classList.add('sub');
+    webConteudo.innerHTML = `Pesquisando na Web: <b>${ui.esc(titulo)}</b>…`;
+
+    try {
+      // Cadastro do produto clicado: EAN principal + secundários,
+      // marca, NCM/CEST e imagem própria, quando existirem.
+      let cadastro = null;
+      let eans = ean ? [ean] : [];
+      if (doCadastro && webProduto) {
+        let q = sb.from('produtos').select(
+          'id, sku, descricao, ean, unidade, marca_fabricante, ncm_codigo, '
+          + 'cest_codigo, quantidade_por_embalagem, tabela_nutricional');
+        q = webProduto.produtoId
+          ? q.eq('id', webProduto.produtoId) : q.eq('sku', webProduto.sku);
+        const { data: produto } = await q.maybeSingle();
+        cadastro = produto || null;
+        if (cadastro?.id) {
+          const [{ data: secundarios }, { data: imagens }] = await Promise.all([
+            sb.from('produto_eans').select('ean, principal')
+              .eq('produto_id', cadastro.id)
+              .order('principal', { ascending: false }).order('ean'),
+            sb.from('produto_imagens').select('url').eq('produto_id', cadastro.id).limit(4),
+          ]);
+          cadastro.imagens = (imagens || []).map((i) => webUrlSegura(i.url)).filter(Boolean);
+          const lista = [];
+          const principal = String(cadastro.ean || '').replace(/\D/g, '');
+          if (principal) lista.push(principal);
+          for (const s of secundarios || []) {
+            const digitos = String(s.ean || '').replace(/\D/g, '');
+            if (digitos && !lista.includes(digitos)) lista.push(digitos);
+          }
+          eans = lista;
+        } else if (cadastro?.ean) {
+          eans = [String(cadastro.ean).replace(/\D/g, '')].filter(Boolean);
+        }
+      }
+      const eanPrincipal = eans[0] || '';
+      if (eanPrincipal && !webCampoEan.value) webCampoEan.value = eanPrincipal;
+      const termoPreco = eanPrincipal || descricao;
+      const chaveCache = eanPrincipal || `desc:${descricao.toLowerCase()}`;
+
+      let resultado = forcar ? null : webCacheLer(chaveCache);
+      const doCache = !!resultado;
+      if (!resultado) {
+        const [achado, ofertas, observados] = await Promise.all([
+          eanPrincipal ? webBuscarNasBases(eanPrincipal) : Promise.resolve(null),
+          webPrecosMercadoLivre(termoPreco)
+            .then((o) => ({ ofertas: o, erro: '' }))
+            .catch((e) => ({ ofertas: [], erro: e.message || String(e) })),
+          eanPrincipal
+            ? webPrecosOpenPrices(eanPrincipal)
+              .then((o) => ({ observados: o, erro: '' }))
+              .catch((e) => ({ observados: [], erro: e.message || String(e) }))
+            : Promise.resolve({ observados: [], erro: '' }),
+        ]);
+        let candidatos = [];
+        if (!achado && descricao) candidatos = await webBuscarCandidatos(descricao);
+        resultado = {
+          achado, candidatos,
+          ofertas: ofertas.ofertas, erroOfertas: ofertas.erro,
+          observados: observados.observados, erroObservados: observados.erro,
+          consultadoEm: new Date().toISOString(),
+        };
+        webCacheGravar(chaveCache, resultado);
+      }
+      if (pedido !== webPedido) return;
+      desenharWeb({ cadastro, eans, eanPrincipal, descricao, resultado, doCache });
+    } catch (erro) {
+      if (pedido !== webPedido) return;
+      webConteudo.innerHTML =
+        `<span style="color:#b3261e">Pesquisa Web: ${ui.esc(erro.message || erro)}</span>`;
+    }
+  }
+
+  function desenharWeb({ cadastro, eans, eanPrincipal, descricao, resultado, doCache }) {
+    const { achado, candidatos, ofertas, observados } = resultado;
+    const produtoWeb = achado?.produto || null;
+    const nomeWeb = produtoWeb?.product_name_pt || produtoWeb?.product_name
+      || cadastro?.descricao || descricao || '';
+    const statsOfertas = webEstatisticas(ofertas.map((o) => o.preco));
+    const statsObservados = webEstatisticas(observados.map((o) => o.preco));
+    const melhorGeral = [statsOfertas?.melhor, statsObservados?.melhor]
+      .filter((v) => v > 0).sort((a, b) => a - b)[0] || null;
+    const medioMercado = statsOfertas?.medio || statsObservados?.medio || null;
+
+    const imagens = [];
+    const imgWeb = webUrlSegura(produtoWeb?.image_front_url || produtoWeb?.image_url);
+    if (imgWeb) imagens.push({ url: imgWeb, fonte: achado.base.nome });
+    for (const url of cadastro?.imagens || []) {
+      if (!imagens.some((i) => i.url === url)) imagens.push({ url, fonte: 'Cadastro' });
+    }
+    const imgOferta = ofertas.find((o) => o.imagem)?.imagem;
+    if (!imagens.length && imgOferta) {
+      imagens.push({ url: imgOferta, fonte: 'Mercado Livre' });
+    }
+
+    const card = (rotulo, valor, fundo = '#f1f5f9') => `
+      <div style="flex:1;min-width:150px;background:${fundo};border-radius:6px;
+                  padding:10px 12px">
+        <div class="sub" style="font-size:11px;font-weight:700;letter-spacing:.03em">${rotulo}</div>
+        <div style="font-size:19px;font-weight:800;color:#111827">${valor}</div>
+      </div>`;
+    const nosso = webProduto || {};
+    const difOnline = nosso.precoOnline > 0 && medioMercado
+      ? ((nosso.precoOnline - medioMercado) / medioMercado) * 100 : null;
+    const margemMedio = nosso.custoAtual > 0 && medioMercado
+      ? ((medioMercado - nosso.custoAtual) / medioMercado) * 100 : null;
+
+    const info = (rotulo, valor) => (valor
+      ? `<div><div class="sub">${rotulo}</div><b>${ui.esc(valor)}</b></div>` : '');
+    const nutr = produtoWeb?.nutriments || {};
+    const nutriLinhas = [
+      ['Energia (kcal/100g)', nutr['energy-kcal_100g']],
+      ['Proteínas (g/100g)', nutr.proteins_100g],
+      ['Carboidratos (g/100g)', nutr.carbohydrates_100g],
+      ['Açúcares (g/100g)', nutr.sugars_100g],
+      ['Gorduras (g/100g)', nutr.fat_100g],
+      ['Gorduras saturadas (g/100g)', nutr['saturated-fat_100g']],
+      ['Fibras (g/100g)', nutr.fiber_100g],
+      ['Sal (g/100g)', nutr.salt_100g],
+    ].filter(([, v]) => v !== undefined && v !== null && v !== '');
+
+    const termoLink = eanPrincipal || descricao;
+    const q = encodeURIComponent(termoLink);
+    const links = [
+      eanPrincipal && achado
+        ? [`${achado.base.nome}`, `${achado.base.pagina}${encodeURIComponent(eanPrincipal)}`] : null,
+      eanPrincipal
+        ? ['Cosmos (NCM/CEST)', `https://cosmos.bluesoft.com.br/produtos/${encodeURIComponent(eanPrincipal)}`] : null,
+      ['Google Shopping', `https://www.google.com/search?tbm=shop&q=${q}`],
+      ['Google Imagens', `https://www.google.com/search?tbm=isch&q=${q}`],
+      ['Mercado Livre', `https://lista.mercadolivre.com.br/${encodeURIComponent(termoLink.replace(/\s+/g, '-'))}`],
+      ['Buscapé', `https://www.buscape.com.br/search?q=${q}`],
+      ['Zoom', `https://www.zoom.com.br/search?q=${q}`],
+    ].filter(Boolean);
+
+    webConteudo.classList.remove('sub');
+    webConteudo.innerHTML = `
+      <div style="display:flex;gap:20px;flex-wrap:wrap;align-items:flex-start">
+        <div style="flex:0 0 240px;text-align:center">
+          ${imagens.length
+            ? `<img id="web-imagem" src="${ui.esc(imagens[0].url)}" alt="${ui.esc(nomeWeb)}"
+                 style="max-width:240px;max-height:240px;object-fit:contain;
+                        border:1px solid #e5e7eb;border-radius:8px;background:#fff"
+                 onerror="this.style.display='none'">
+               <div class="sub" id="web-imagem-fonte">Imagem: ${ui.esc(imagens[0].fonte)}</div>
+               ${imagens.length > 1 ? `<div style="display:flex;gap:6px;justify-content:center;margin-top:6px">
+                 ${imagens.map((i) => `<img src="${ui.esc(i.url)}" data-web-thumb="${ui.esc(i.url)}"
+                    data-web-fonte="${ui.esc(i.fonte)}" title="${ui.esc(i.fonte)}"
+                    style="width:48px;height:48px;object-fit:contain;cursor:pointer;
+                           border:1px solid #e5e7eb;border-radius:6px;background:#fff"
+                    onerror="this.style.display='none'">`).join('')}</div>` : ''}`
+            : `<div class="sub" style="border:1px dashed #d1d5db;border-radius:8px;
+                    padding:36px 10px">Sem imagem nas fontes consultadas</div>`}
+        </div>
+        <div style="flex:1;min-width:300px">
+          <div style="font-size:18px;font-weight:800;color:#111827">
+            ${nosso.sku ? `${ui.esc(nosso.sku)} — ` : ''}${ui.esc(nomeWeb || 'Produto')}</div>
+          <div class="sub" style="margin:4px 0 10px">
+            ${cadastro?.descricao && cadastro.descricao !== nomeWeb
+              ? `Cadastro: ${ui.esc(cadastro.descricao)} · ` : ''}
+            ${eanPrincipal ? `EAN ${ui.esc(eanPrincipal)}` : 'Sem EAN no cadastro — pesquisa pela descrição'}
+            ${eans.length > 1 ? ` · outros EANs: ${eans.slice(1).map((e) =>
+              `<button type="button" class="botao-pequeno" data-web-ean="${ui.esc(e)}">${ui.esc(e)}</button>`).join(' ')}` : ''}
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+            ${nosso.custoAtual > 0 ? card('NOSSO CUSTO ATUAL', moeda(nosso.custoAtual)) : ''}
+            ${nosso.precoOnline > 0 ? card('NOSSO PREÇO ON-LINE', moeda(nosso.precoOnline)) : ''}
+            ${nosso.novoPreco > 0 ? card('NOVO PREÇO SUGERIDO', moeda(nosso.novoPreco), '#fef3c7') : ''}
+            ${melhorGeral ? card('MELHOR PREÇO NA WEB', moeda(melhorGeral), '#dcfce7') : ''}
+            ${medioMercado ? card('PREÇO MÉDIO DE MERCADO', moeda(medioMercado), '#dbeafe') : ''}
+            ${statsOfertas ? card('MEDIANA (MERCADO LIVRE)', moeda(statsOfertas.mediana)) : ''}
+          </div>
+          ${difOnline !== null || margemMedio !== null ? `<p class="sub" style="margin:0 0 10px">
+            ${difOnline !== null ? `Nosso preço on-line está <b>${Math.abs(difOnline).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% ${difOnline >= 0 ? 'acima' : 'abaixo'}</b> do preço médio de mercado.` : ''}
+            ${margemMedio !== null ? ` Vendendo pelo preço médio, a margem sobre o custo atual seria <b>${margemMedio.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%</b>.` : ''}
+          </p>` : ''}
+          <div style="display:flex;flex-wrap:wrap;gap:18px">
+            ${info('Marca (Web)', produtoWeb?.brands)}
+            ${info('Marca (cadastro)', cadastro?.marca_fabricante)}
+            ${info('Quantidade', produtoWeb?.quantity)}
+            ${info('Unidade (cadastro)', cadastro?.unidade)}
+            ${info('Qtd. por embalagem', cadastro?.quantidade_por_embalagem)}
+            ${info('Categorias', produtoWeb?.categories)}
+            ${info('NCM (cadastro)', cadastro?.ncm_codigo)}
+            ${info('CEST (cadastro)', cadastro?.cest_codigo)}
+            ${info('Nutri-Score', produtoWeb?.nutriscore_grade
+              ? String(produtoWeb.nutriscore_grade).toUpperCase() : '')}
+            ${info('NOVA', produtoWeb?.nova_group)}
+            ${info('Eco-Score', produtoWeb?.ecoscore_grade
+              ? String(produtoWeb.ecoscore_grade).toUpperCase() : '')}
+            ${info('Embalagem', produtoWeb?.packaging)}
+            ${info('Países de venda', produtoWeb?.countries)}
+            ${info('Fabricação', produtoWeb?.manufacturing_places)}
+            ${info('Cód. embalador', produtoWeb?.emb_codes)}
+          </div>
+          ${produtoWeb?.ingredients_text_pt || produtoWeb?.ingredients_text
+            ? `<p style="margin:12px 0 0"><span class="sub">Ingredientes:</span>
+               ${ui.esc(produtoWeb.ingredients_text_pt || produtoWeb.ingredients_text)}</p>` : ''}
+          ${produtoWeb?.allergens
+            ? `<p style="margin:6px 0 0"><span class="sub">Alérgenos:</span>
+               ${ui.esc(String(produtoWeb.allergens).replace(/en:/g, ''))}</p>` : ''}
+          ${nutriLinhas.length ? `<div class="tabela-rolagem" style="margin-top:12px">
+            <table class="tabela"><thead><tr><th>Informação nutricional</th>
+            <th class="num">Por 100g</th></tr></thead><tbody>
+            ${nutriLinhas.map(([rotulo, v]) => `<tr><td>${ui.esc(rotulo)}</td>
+              <td class="num">${Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}</td></tr>`).join('')}
+            </tbody></table></div>` : ''}
+          ${!produtoWeb ? `<p class="sub" style="margin:12px 0 0">
+            ${eanPrincipal
+              ? 'EAN não encontrado no Open Food Facts / Beauty / Products / Pet Food Facts.'
+              : 'Sem EAN, a imagem e as informações vêm dos candidatos abaixo, quando houver.'}
+            Veja também nos links ao final.</p>` : ''}
+        </div>
+      </div>
+
+      ${candidatos.length ? `<h3 style="margin:20px 0 8px">Produtos parecidos no Open Food Facts</h3>
+        <div style="display:flex;gap:12px;flex-wrap:wrap">
+          ${candidatos.map((c) => `<button type="button" data-web-ean="${ui.esc(c.code)}"
+              style="width:170px;text-align:left;background:#fff;border:1px solid #e5e7eb;
+                     border-radius:8px;padding:10px;cursor:pointer">
+            ${webUrlSegura(c.image_front_small_url)
+              ? `<img src="${ui.esc(webUrlSegura(c.image_front_small_url))}" alt=""
+                   style="width:100%;height:90px;object-fit:contain" onerror="this.style.display='none'">` : ''}
+            <div style="font-weight:700;font-size:13px;color:#111827">${ui.esc(c.product_name || c.code)}</div>
+            <div class="sub">${ui.esc([c.brands, c.quantity].filter(Boolean).join(' · '))}<br>EAN ${ui.esc(c.code)}</div>
+          </button>`).join('')}
+        </div>` : ''}
+
+      <h3 style="margin:20px 0 8px">Preços na Web</h3>
+      ${statsOfertas ? `<p class="sub" style="margin:0 0 8px">
+        Mercado Livre: <b>${statsOfertas.quantidade} oferta(s)</b> · melhor
+        <b>${moeda(statsOfertas.melhor)}</b> · médio <b>${moeda(statsOfertas.medio)}</b>
+        (${statsOfertas.medioQuantidade} oferta(s), sem extremos) · mediana
+        ${moeda(statsOfertas.mediana)} · maior ${moeda(statsOfertas.maior)}.
+        Confira embalagem/quantidade e frete em cada anúncio.</p>
+        <div class="tabela-rolagem"><table class="tabela">
+          <thead><tr><th class="num">Preço</th><th>Anúncio</th><th>Vendedor</th>
+          <th>Frete</th><th class="num">Vendidos</th></tr></thead>
+          <tbody>${ofertas.slice(0, 10).map((o) => `<tr>
+            <td class="num forte">${moeda(o.preco)}${o.precoOriginal > o.preco
+              ? `<br><span class="sub" style="text-decoration:line-through">${moeda(o.precoOriginal)}</span>` : ''}</td>
+            <td>${o.link ? `<a href="${ui.esc(o.link)}" target="_blank" rel="noopener">${ui.esc(o.titulo)}</a>`
+              : ui.esc(o.titulo)}${o.condicao === 'usado' ? ' <span class="sub">(usado)</span>' : ''}</td>
+            <td>${ui.esc(o.vendedor || '—')}</td>
+            <td>${o.freteGratis ? 'Grátis' : '—'}</td>
+            <td class="num">${o.vendidos || '—'}</td></tr>`).join('')}
+          </tbody></table></div>`
+        : `<p class="sub" style="margin:0 0 8px">Nenhuma oferta do Mercado Livre
+           para “${ui.esc(termoLink)}”.${resultado.erroOfertas
+             ? ` (${ui.esc(resultado.erroOfertas)})` : ''}</p>`}
+      ${statsObservados ? `<p class="sub" style="margin:12px 0 8px">
+        Open Prices (preços observados em lojas): <b>${statsObservados.quantidade} registro(s)</b>
+        · melhor <b>${moeda(statsObservados.melhor)}</b> · médio
+        <b>${moeda(statsObservados.medio)}</b> · mediana ${moeda(statsObservados.mediana)}.</p>
+        <div class="tabela-rolagem"><table class="tabela">
+          <thead><tr><th class="num">Preço</th><th>Data</th><th>Local</th></tr></thead>
+          <tbody>${observados.slice(0, 10).map((o) => `<tr>
+            <td class="num forte">${moeda(o.preco)}</td>
+            <td>${o.data ? dataBR(o.data) : '—'}</td>
+            <td>${ui.esc([o.local, o.cidade].filter(Boolean).join(' · ') || '—')}</td></tr>`).join('')}
+          </tbody></table></div>` : ''}
+      ${!statsOfertas && !statsObservados ? `<p class="sub">
+        Sem preço nas fontes automáticas — use os links abaixo para comparar
+        no Google Shopping, Buscapé e Zoom.</p>` : ''}
+
+      <h3 style="margin:20px 0 8px">Pesquisar também em</h3>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        ${links.map(([rotulo, url]) => `<a class="botao-pequeno" style="text-decoration:none"
+          href="${ui.esc(url)}" target="_blank" rel="noopener">${ui.esc(rotulo)}</a>`).join('')}
+      </div>
+      <p class="sub" style="margin-top:14px">Fontes públicas sem chave: Open Food
+        Facts e irmãos (imagem/informações), Mercado Livre e Open Prices
+        (preços). Consultado em ${new Date(resultado.consultadoEm).toLocaleString('pt-BR')}${doCache ? ' (cache de até 12h — botão Atualizar refaz)' : ''}.
+        Preço de mercado é referência de anúncio/loja: confirme embalagem,
+        quantidade e frete antes de precificar.</p>`;
+
+    for (const b of webConteudo.querySelectorAll('[data-web-ean]')) {
+      b.addEventListener('click', () => {
+        webCampoEan.value = b.dataset.webEan;
+        pesquisarWeb({ ean: b.dataset.webEan, descricao, doCadastro: false });
+      });
+    }
+    for (const img of webConteudo.querySelectorAll('[data-web-thumb]')) {
+      img.addEventListener('click', () => {
+        const principal = webConteudo.querySelector('#web-imagem');
+        const fonte = webConteudo.querySelector('#web-imagem-fonte');
+        if (principal) { principal.src = img.dataset.webThumb; principal.style.display = ''; }
+        if (fonte) fonte.textContent = `Imagem: ${img.dataset.webFonte}`;
+      });
+    }
+  }
 
   // ------------------------------------------- aba Histórico de Custos
   const historicoConteudo = raiz.querySelector('#historico-conteudo');
@@ -1738,7 +2280,10 @@ export async function render(raiz, ctx) {
               data-produto="${ui.esc(l.produto_id || '')}"
               data-loja="${ui.esc(l.loja_id || '')}"
               data-sku="${ui.esc(l.sku || '')}"
-              data-descricao="${ui.esc(l.descricao || '')}">
+              data-descricao="${ui.esc(l.descricao || '')}"
+              data-custo-atual="${l.custo_atual ?? ''}"
+              data-preco-online="${l.preco_online ?? ''}"
+              data-novo-preco="${np.novo ?? ''}">
             <td class="col-marcar">${podeEditar
               ? `<button type="button" class="marcar ${l.marcado ? 'on' : ''}"
                    data-marcar="${ui.esc(l.id)}" title="Regra ${
@@ -2241,6 +2786,7 @@ export async function render(raiz, ctx) {
         mostrarCadastro(tr);
         mostrarHistorico(tr);
         mostrarCompraVendaProduto(tr);
+        mostrarWebProduto(tr);
       });
     }
 
