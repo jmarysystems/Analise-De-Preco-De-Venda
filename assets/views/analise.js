@@ -1160,15 +1160,150 @@ export async function render(raiz, ctx) {
     desenhar();
   }
 
-  // ------------------------------------------- dados de apoio (regras 01–05)
-  // categoria/família por SKU e preço tabelado da NORSA — carregados uma vez
-  // por carga da tela e reutilizados em cada desenho, impressão e exportação.
+  // ------------------------------------------- dados de apoio (regras 01–09)
+  // categoria/família por SKU e preço tabelado da NORSA — carregados a
+  // cada carga da tela. A Curva A é separada: a consulta antiga com embed
+  // de produtos em produto_vendas_mensais estourava o statement timeout
+  // (19/12/2026, aviso "dados de apoio não carregaram") e degradava as
+  // regras 02/03 e o arredondamento. Agora ela é calculada sem embed,
+  // em segundo plano (a tabela abre já e redesenha quando a curva chega),
+  // uma vez por sessão e com cache no navegador por mês de referência.
   let referencias = null;
+  let curvaAPromise = null;
+  const CURVA_ANO = 2026;
+  const CURVA_MES = 11; // novembro/2026, último mês completo com valor
+  const CURVA_CACHE = `analise-curva-a-${CURVA_ANO}-${CURVA_MES}-v1`;
+
+  async function emParalelo(itens, limite, fn) {
+    const resultados = new Array(itens.length);
+    let proximo = 0;
+    async function trabalhador() {
+      while (proximo < itens.length) {
+        const i = proximo;
+        proximo += 1;
+        resultados[i] = await fn(itens[i], i);
+      }
+    }
+    await Promise.all(Array.from(
+      { length: Math.min(limite, itens.length) }, trabalhador));
+    return resultados;
+  }
+
+  function lerCacheCurvaA() {
+    try {
+      const salvo = JSON.parse(localStorage.getItem(CURVA_CACHE) || '[]');
+      return Array.isArray(salvo) && salvo.length ? new Set(salvo.map(String)) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // Curva A geral (todas as categorias): produtos que, ordenados pelo
+  // valor de venda do mês de referência (soma das lojas por produto),
+  // acumulam 80% do valor de venda da própria categoria. Conferido em
+  // 19/12/2026 sem embed: 28.190 linhas de venda, 11.403 produtos,
+  // 28 categorias, 3.358 SKUs na Curva A.
+  async function buscarCurvaA() {
+    const cache = lerCacheCurvaA();
+    if (cache) return cache;
+
+    // 1) vendas do mês SEM embed (o embed de produtos causava o timeout),
+    // paginadas por chave em 16 partições pelo 1º dígito hexadecimal do
+    // id, 4 partições em paralelo.
+    const particoes = '0123456789abcdef'.split('');
+    const limiteId = (d) => `${d}0000000-0000-0000-0000-000000000000`;
+    const porParticao = await emParalelo(particoes, 4, async (d, i) => {
+      const linhasVenda = [];
+      let ultimoId = null;
+      for (;;) {
+        let q = sb.from('produto_vendas_mensais')
+          .select('id, produto_id, valor_venda')
+          .eq('ano', CURVA_ANO).eq('mes', CURVA_MES)
+          .order('id').limit(1000);
+        if (ultimoId) q = q.gt('id', ultimoId);
+        else q = q.gte('id', limiteId(d));
+        if (i < particoes.length - 1) q = q.lt('id', limiteId(particoes[i + 1]));
+        const { data, error } = await q;
+        if (error) throw new Error(error.message);
+        if (!data || !data.length) break;
+        linhasVenda.push(...data);
+        ultimoId = data[data.length - 1].id;
+        if (data.length < 1000) break;
+      }
+      return linhasVenda;
+    });
+    const vendaPorProduto = new Map();
+    for (const v of porParticao.flat()) {
+      vendaPorProduto.set(v.produto_id,
+        (vendaPorProduto.get(v.produto_id) || 0) + (Number(v.valor_venda) || 0));
+    }
+
+    // 2) sku/categoria dos produtos vendidos, em lotes de 200 ids.
+    const ids = [...vendaPorProduto.keys()];
+    const lotes = [];
+    for (let i = 0; i < ids.length; i += 200) lotes.push(ids.slice(i, i + 200));
+    const porLote = await emParalelo(lotes, 6, async (lote) => {
+      const { data, error } = await sb.from('produtos')
+        .select('id, sku, categoria_id')
+        .in('id', lote);
+      if (error) throw new Error(error.message);
+      return data || [];
+    });
+
+    const porCategoria = new Map();
+    for (const p of porLote.flat()) {
+      const valor = vendaPorProduto.get(p.id) || 0;
+      if (!p.categoria_id || !p.sku || valor <= 0) continue;
+      if (!porCategoria.has(p.categoria_id)) porCategoria.set(p.categoria_id, []);
+      porCategoria.get(p.categoria_id).push({ sku: String(p.sku), valor });
+    }
+    const curvaA = new Set();
+    for (const itens of porCategoria.values()) {
+      itens.sort((a, b) => b.valor - a.valor);
+      const total = itens.reduce((soma, x) => soma + x.valor, 0);
+      let acumulado = 0;
+      for (const item of itens) {
+        acumulado += item.valor;
+        curvaA.add(item.sku);
+        if (acumulado >= total * 0.8) break;
+      }
+    }
+    try {
+      localStorage.setItem(CURVA_CACHE, JSON.stringify([...curvaA]));
+    } catch { /* cache é só aceleração; sem ele recalcula na próxima vez */ }
+    return curvaA;
+  }
+
+  // Uma tentativa + uma repetição; falha não derruba a tabela, só avisa
+  // que a Curva A ficou de fora (regras 02/03 e arredondamento).
+  function carregarCurvaA() {
+    if (!curvaAPromise) {
+      curvaAPromise = buscarCurvaA()
+        .catch(async () => {
+          await new Promise((ok) => { setTimeout(ok, 1000); });
+          return buscarCurvaA();
+        })
+        .catch((erro) => {
+          curvaAPromise = null;
+          ui.toast(`Aviso: Curva A não carregou (${erro.message}). `
+            + 'Recarregue a página para tentar de novo.', 'erro');
+          return new Set();
+        });
+    }
+    return curvaAPromise;
+  }
+
+  // Imprimir/exportar/CP esperam a Curva A para não sair com regra errada.
+  async function aguardarCurvaA() {
+    const curvaA = await carregarCurvaA();
+    if (curvaA.size && referencias) referencias.curvaA = curvaA;
+  }
 
   async function carregarReferencias() {
     const refs = {
       porSku: new Map(), tabeladoPorProduto: new Map(), tabeladoPorSku: new Map(),
-      curvaA: new Set(),
+      curvaA: referencias?.curvaA?.size ? referencias.curvaA
+        : (lerCacheCurvaA() || new Set()),
     };
     try {
       // 1) produtos dos SKUs da tela -> categoria_id / familia_id
@@ -1178,18 +1313,21 @@ export async function render(raiz, ctx) {
       const catIds = new Set();
       const famIds = new Set();
       const subIds = new Set();
-      for (let i = 0; i < skus.length; i += 200) {
+      const lotesSku = [];
+      for (let i = 0; i < skus.length; i += 200) lotesSku.push(skus.slice(i, i + 200));
+      const porLoteSku = await emParalelo(lotesSku, 4, async (lote) => {
         const { data, error } = await sb.from('produtos')
           .select('sku, categoria_id, subcategoria_id, familia_id')
-          .in('sku', skus.slice(i, i + 200));
+          .in('sku', lote);
         if (error) throw new Error(error.message);
-        for (const p of data || []) {
-          refs.porSku.set(String(p.sku),
-            { categoria_id: p.categoria_id, subcategoria_id: p.subcategoria_id, familia_id: p.familia_id });
-          if (p.categoria_id) catIds.add(p.categoria_id);
-          if (p.familia_id) famIds.add(p.familia_id);
-          if (p.subcategoria_id) subIds.add(p.subcategoria_id);
-        }
+        return data || [];
+      });
+      for (const p of porLoteSku.flat()) {
+        refs.porSku.set(String(p.sku),
+          { categoria_id: p.categoria_id, subcategoria_id: p.subcategoria_id, familia_id: p.familia_id });
+        if (p.categoria_id) catIds.add(p.categoria_id);
+        if (p.familia_id) famIds.add(p.familia_id);
+        if (p.subcategoria_id) subIds.add(p.subcategoria_id);
       }
       for (const [tabela, ids, mapa] of [
         ['arm_categorias', [...catIds], nomes.categoria],
@@ -1237,73 +1375,22 @@ export async function render(raiz, ctx) {
           if (t.codigo_claeck) refs.tabeladoPorSku.set(String(t.codigo_claeck), item);
         }
       }
-      // 3) Curva A geral (todas as categorias): produtos que, ordenados
-      // pelo valor de venda de novembro/2026 (último mês completo com
-      // valor; soma das lojas por produto), acumulam 80% do valor de
-      // venda da própria categoria. A regra 02 (PERFUMARIA Curva A) usa
-      // o mesmo conjunto filtrado pela categoria no contextoRegra() —
-      // equivalência conferida em 16/12/2026: 936 SKUs na PERFUMARIA.
-      // Caminho leve medido em 16/12/2026: vendas do mês com embed de
-      // produtos (sku, categoria_id) — 28.190 linhas / 11.403 produtos —
-      // paginadas por chave em 16 partições pelo 1º dígito hexadecimal
-      // do id, 4 partições em paralelo (~10s medidos via REST; sequencial
-      // seriam 29 páginas). Evita baixar os 116 mil produtos e evita
-      // offset profundo.
-      {
-        const vendaPorProduto = new Map(); // produto_id -> {sku, categoria_id, valor}
-        const particoes = '0123456789abcdef'.split('');
-        const limite = (d) => `${d}0000000-0000-0000-0000-000000000000`;
-        const carregarParticao = async (d, i) => {
-          let ultimoId = null;
-          for (;;) {
-            let q = sb.from('produto_vendas_mensais')
-              .select('id, produto_id, valor_venda, produtos(sku, categoria_id)')
-              .eq('ano', 2026).eq('mes', 11)
-              .order('id').limit(1000);
-            if (ultimoId) q = q.gt('id', ultimoId);
-            else q = q.gte('id', limite(d));
-            if (i < particoes.length - 1) q = q.lt('id', limite(particoes[i + 1]));
-            const { data, error } = await q;
-            if (error) throw new Error(error.message);
-            if (!data || !data.length) break;
-            for (const v of data) {
-              const atual = vendaPorProduto.get(v.produto_id)
-                || { sku: String(v.produtos?.sku || ''),
-                     categoria_id: v.produtos?.categoria_id || null, valor: 0 };
-              atual.valor += Number(v.valor_venda) || 0;
-              vendaPorProduto.set(v.produto_id, atual);
-            }
-            ultimoId = data[data.length - 1].id;
-            if (data.length < 1000) break;
-          }
-        };
-        for (let i = 0; i < particoes.length; i += 4) {
-          await Promise.all(particoes.slice(i, i + 4)
-            .map((d, j) => carregarParticao(d, i + j)));
-        }
-        const porCategoria = new Map();
-        for (const item of vendaPorProduto.values()) {
-          if (!item.categoria_id || !item.sku || item.valor <= 0) continue;
-          if (!porCategoria.has(item.categoria_id)) porCategoria.set(item.categoria_id, []);
-          porCategoria.get(item.categoria_id).push(item);
-        }
-        for (const itens of porCategoria.values()) {
-          itens.sort((a, b) => b.valor - a.valor);
-          const total = itens.reduce((soma, x) => soma + x.valor, 0);
-          let acumulado = 0;
-          for (const item of itens) {
-            acumulado += item.valor;
-            refs.curvaA.add(item.sku);
-            if (acumulado >= total * 0.8) break;
-          }
-        }
-      }
     } catch (erro) {
-      // sem os dados de apoio as regras 01–07 degradam para a regra 08;
-      // a tabela continua funcionando.
+      // sem os dados de apoio as regras degradam; a tabela continua.
       ui.toast(`Aviso: dados de apoio não carregaram (${erro.message}).`, 'erro');
     }
     referencias = refs;
+
+    // 3) Curva A em segundo plano: quando chegar, redesenha mantendo a
+    // quantidade exibida. Com cache ela já veio preenchida acima.
+    if (!refs.curvaA.size) {
+      carregarCurvaA().then((curvaA) => {
+        if (curvaA.size && referencias === refs) {
+          referencias.curvaA = curvaA;
+          desenhar(true);
+        }
+      });
+    }
   }
 
   function contextoRegra(l) {
@@ -2092,6 +2179,7 @@ export async function render(raiz, ctx) {
       b.addEventListener('click', async () => {
         const linha = linhas.find((x) => x.id === b.dataset.copiar);
         if (!linha) return;
+        await aguardarCurvaA();
 
         const np = calcularNovoPreco(linha, Number(linha.custo_anterior) || 0,
           Number(linha.custo_atual) || 0, contextoRegra(linha));
@@ -2399,13 +2487,16 @@ export async function render(raiz, ctx) {
   });
 
   // ---------------------------------------------------------------- impressão
-  raiz.querySelector('#imprimir')?.addEventListener('click', () => {
+  raiz.querySelector('#imprimir')?.addEventListener('click', async () => {
     if (ocupado) return;
     ocupado = true;
+    const janela = window.open('', '_blank');
+    if (!janela) { ocupado = false; ui.toast('Libere pop-ups para imprimir.', 'erro'); return; }
 
     try {
+      await aguardarCurvaA();
       const lista = filtradas();
-      if (!lista.length) { ui.toast('Nada para imprimir.', 'erro'); return; }
+      if (!lista.length) { janela.close(); ui.toast('Nada para imprimir.', 'erro'); return; }
 
       const totalCusto = lista.reduce((s, l) => s + (Number(l.custo_atual) || 0), 0);
       const abaixo = lista.filter((l) => (Number(l.margem_praticada) || 0)
@@ -2504,8 +2595,6 @@ export async function render(raiz, ctx) {
   <script>window.onload = function () { window.print(); };<\/script>
 </body></html>`;
 
-      const janela = window.open('', '_blank');
-      if (!janela) { ui.toast('Libere pop-ups para imprimir.', 'erro'); return; }
       janela.document.write(html);
       janela.document.close();
     } finally {
@@ -2519,6 +2608,7 @@ export async function render(raiz, ctx) {
     ocupado = true;
 
     try {
+      await aguardarCurvaA();
       const lista = filtradas();
       if (!lista.length) { ui.toast('Nada para exportar.', 'erro'); return; }
 
@@ -2593,6 +2683,7 @@ export async function render(raiz, ctx) {
     if (ocupado) return;
     ocupado = true;
     try {
+      await aguardarCurvaA();
       const lista = filtradas()
         .map((l) => ({ l, np: calcularNovoPreco(l, Number(l.custo_anterior) || 0,
           Number(l.custo_atual) || 0, contextoRegra(l)) }))
