@@ -514,6 +514,15 @@ export async function render(raiz, ctx) {
 
       <input type="file" id="arquivo" accept=".xlsx,.xls,.csv,.tsv,.txt" hidden>
       <div id="tabela"></div>
+      <div id="historico-custos-rodape" style="margin-top:10px;background:#e5e7eb;
+           border:1px solid #d1d5db;border-radius:4px;padding:6px 10px;
+           display:flex;align-items:stretch;gap:14px;overflow-x:auto">
+        <div style="flex:0 0 auto;font-size:10px;font-weight:700;color:#6b7280;
+             letter-spacing:.04em;line-height:1.5;padding-top:2px">VALOR<br>CUSTO</div>
+        <div id="historico-custos-conteudo" class="sub" style="align-self:center">
+          Clique em uma linha da tabela para ver os últimos custos do produto,
+          do mais recente para o mais antigo.</div>
+      </div>
     </div>
     </div>
 
@@ -1057,6 +1066,61 @@ export async function render(raiz, ctx) {
     } catch (erro) {
       cadastroConteudo.innerHTML =
         `<span style="color:#b3261e">${ui.esc(erro.message)}</span>`;
+    }
+  }
+
+  // Rodapé cinza abaixo da tabela (modelo do Cleilson, 19/12/2026):
+  // últimos custos do produto clicado, do mais recente para o mais
+  // antigo — data em cima, valor embaixo, loja pequena embaixo do valor.
+  // Mesma fonte da aba Histórico de Custos: preco_analises por SKU,
+  // todas as lojas.
+  const rodapeCustos = raiz.querySelector('#historico-custos-conteudo');
+  let rodapeCustosPedido = 0;
+
+  async function mostrarHistoricoRodape(tr) {
+    const sku = tr.dataset.sku;
+    const descricao = tr.dataset.descricao || '';
+    if (!sku || !rodapeCustos) return;
+    const pedido = ++rodapeCustosPedido;
+    rodapeCustos.classList.add('sub');
+    rodapeCustos.innerHTML =
+      `Consultando últimos custos de <b>${ui.esc(sku)} — ${ui.esc(descricao)}</b>…`;
+    try {
+      const { data, error } = await sb.from('preco_analises')
+        .select('data, loja, custo_atual, numero_nf, cod_fornecedor, fornecedor')
+        .eq('sku', sku)
+        .order('data', { ascending: false })
+        .order('id', { ascending: false })
+        .limit(30);
+      if (error) throw error;
+      if (pedido !== rodapeCustosPedido) return;
+      const linhas = data || [];
+      rodapeCustos.classList.remove('sub');
+      if (!linhas.length) {
+        rodapeCustos.innerHTML =
+          `<b>${ui.esc(sku)} — ${ui.esc(descricao)}</b> · nenhum custo encontrado.`;
+        return;
+      }
+      rodapeCustos.innerHTML = `
+        <div style="display:flex;gap:18px;align-items:flex-start">
+          <div style="flex:0 0 auto;max-width:220px;font-size:11px;color:#374151">
+            <b>${ui.esc(sku)}</b><br>${ui.esc(descricao)}</div>
+          ${linhas.map((l) => `
+            <div style="flex:0 0 auto;text-align:center"
+                 title="${ui.esc(siglaLoja(l.loja))} · NF ${ui.esc(l.numero_nf || '—')} · ${
+                   ui.esc(l.cod_fornecedor || '')} ${ui.esc(l.fornecedor || '')}">
+              <div style="font-size:11px;color:#374151;white-space:nowrap">${dataBR(l.data)}</div>
+              <div style="font-size:12px;font-weight:600;color:#111827;white-space:nowrap">${
+                l.custo_atual == null ? '—'
+                  : Number(l.custo_atual).toLocaleString('pt-BR',
+                      { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+              <div style="font-size:10px;color:#6b7280">${ui.esc(siglaLoja(l.loja))}</div>
+            </div>`).join('')}
+        </div>`;
+    } catch (erro) {
+      if (pedido !== rodapeCustosPedido) return;
+      rodapeCustos.innerHTML =
+        `<span style="color:#b3261e">Últimos custos: ${ui.esc(erro.message)}</span>`;
     }
   }
 
@@ -2164,6 +2228,14 @@ export async function render(raiz, ctx) {
       tr.style.cursor = 'pointer';
       tr.addEventListener('click', (ev) => {
         if (ev.target.closest('button')) return;
+        for (const outra of alvo.querySelectorAll('tbody tr.linha-selecionada')) {
+          outra.classList.remove('linha-selecionada');
+          outra.style.outline = '';
+        }
+        tr.classList.add('linha-selecionada');
+        tr.style.outline = '2px solid #2563eb';
+        tr.style.outlineOffset = '-2px';
+        mostrarHistoricoRodape(tr);
         mostrarCategorias(tr);
         mostrarVendas(tr);
         mostrarCadastro(tr);
