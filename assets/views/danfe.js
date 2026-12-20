@@ -112,13 +112,16 @@ export function montarDanfeHtml(textoXml, { barra = true, destaqueNItem = '', de
     erroEntradaUsado = true;
     const motivos = Array.isArray(erroEntrada.motivos) ? erroEntrada.motivos : [erroEntrada.motivos].filter(Boolean);
     return `<tr class="erro-entrada"><td colspan="14">
-      <div class="erro-titulo">ERRO DE ENTRADA — CONFERÊNCIA COM O XML</div>
+      <div class="erro-titulo">ERRO DE ENTRADA${erroEntrada.tipo ? ` — ${esc(erroEntrada.tipo)}` : ''} — CONFERÊNCIA COM O XML</div>
       <div class="erro-grade">
         <div><span>Nota fiscal</span><b>${esc(erroEntrada.nota || '—')}</b></div>
         <div><span>Fornecedor</span><b>${esc(erroEntrada.fornecedor || '—')}</b></div>
         <div><span>Loja</span><b>${esc(erroEntrada.loja || '—')}</b></div>
         <div><span>Entrada no sistema</span><b>${esc(erroEntrada.entrada || '—')}</b></div>
         <div class="erro-largo"><span>Dados do XML</span><b>${esc(erroEntrada.xml || '—')}</b></div>
+        ${erroEntrada.quantidade ? `<div class="erro-largo"><span>Análise da quantidade</span><b>${esc(erroEntrada.quantidade)}</b></div>` : ''}
+        ${erroEntrada.custo ? `<div class="erro-largo"><span>Análise do custo</span><b>${esc(erroEntrada.custo)}</b></div>` : ''}
+        ${erroEntrada.impostos ? `<div class="erro-largo"><span>Cálculo de impostos</span><b>${esc(erroEntrada.impostos)}</b></div>` : ''}
         <div class="erro-largo"><span>Motivo do erro</span><b>${motivos.map((m) => esc(m)).join('<br>') || 'Divergência entre a entrada e o XML.'}</b></div>
       </div></td></tr>`;
   };
