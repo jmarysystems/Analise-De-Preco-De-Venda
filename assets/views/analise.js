@@ -1,7 +1,7 @@
 // Análise de Alteração de Preço de Venda.
 import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261213c';
 import * as ui from '../ui.js?v=20261205i';
-import { montarDanfeHtml } from './danfe.js?v=20261220o';
+import { montarDanfeHtml } from './danfe.js?v=20261220p';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -610,6 +610,10 @@ export async function render(raiz, ctx) {
   let periodo = 'todos';   // todos | 30 | 90 | mes
   let dataFiltro = '';     // aaaa-mm-dd
   let variacao = '';       // '' | custo_maior | custo_menor | margem_*
+  let xmlFiltro = '';      // '' | XML OK | ERRO DE ENTRADA | SEM XML | XML…
+  let diagnosticoFiltro = ''; // '' | adequada | abaixo | prejuizo | custo_tabelado
+  let regraFiltro = '';    // '' | 1..9 | sem_regra
+  let cfopFiltro = '';     // código CFOP (parcial ou completo)
   let ordenar = 'data';    // data | sku | margem
   let ocupado = false;
   // Paginação só da exibição: desenha 100 linhas por vez ("Carregar
@@ -620,6 +624,35 @@ export async function render(raiz, ctx) {
   let linhaClicadaId = null; // Editar/Excluir do topo só com linha clicada
 
   raiz.innerHTML = `
+    <style>
+      #resumo-dia{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}
+      #resumo-dia .rotulo{font-size:12px;font-weight:700;color:#334155;margin-right:2px}
+      #resumo-dia button{border:1px solid #cbd5e1;background:#f8fafc;color:#334155;
+        border-radius:999px;padding:5px 11px;font:inherit;font-size:12px;cursor:pointer}
+      #resumo-dia button:hover{border-color:#2563eb;color:#1d4ed8}
+      #resumo-dia button.ativo{background:#1d4ed8;border-color:#1d4ed8;color:#fff;font-weight:700}
+      #resumo-dia button.erro{border-color:#fecaca;background:#fef2f2;color:#b91c1c}
+      #resumo-dia button.erro.ativo{background:#dc2626;border-color:#dc2626;color:#fff}
+      #resumo-dia button.ok{border-color:#bbf7d0;background:#f0fdf4;color:#15803d}
+      #resumo-dia button.ok.ativo{background:#15803d;border-color:#15803d;color:#fff}
+      #tabela .tabela-relatorio th.col-fixa,#tabela .tabela-relatorio td.col-fixa,
+      #tabela-bonificacoes .tabela-relatorio th.col-fixa,
+      #tabela-bonificacoes .tabela-relatorio td.col-fixa{position:sticky}
+      #tabela .tabela-relatorio td.col-fixa,
+      #tabela-bonificacoes .tabela-relatorio td.col-fixa{z-index:3;background:#fff}
+      #tabela .tabela-relatorio thead th.col-fixa,
+      #tabela-bonificacoes .tabela-relatorio thead th.col-fixa{z-index:6}
+      #tabela .tabela-relatorio tbody tr:hover td.col-fixa,
+      #tabela-bonificacoes .tabela-relatorio tbody tr:hover td.col-fixa{background:#fdf3c4}
+      #tabela .tabela-relatorio tbody tr.linha-marcada td.col-fixa,
+      #tabela-bonificacoes .tabela-relatorio tbody tr.linha-marcada td.col-fixa{background:#b9e6f7}
+      #tabela .col-fixa-1,#tabela-bonificacoes .col-fixa-1{left:0}
+      #tabela .col-fixa-2,#tabela-bonificacoes .col-fixa-2{left:42px;width:42px;min-width:42px;max-width:42px}
+      #tabela .col-fixa-3,#tabela-bonificacoes .col-fixa-3{left:84px;width:72px;min-width:72px;max-width:72px}
+      #tabela .col-fixa-4,#tabela-bonificacoes .col-fixa-4{left:156px;width:220px;min-width:180px;max-width:240px;
+        box-shadow:4px 0 5px -4px rgba(15,23,42,.45)}
+      #tabela tbody tr:focus,#tabela-bonificacoes tbody tr:focus{outline:2px solid #2563eb;outline-offset:-2px}
+    </style>
     <div class="abas-filtro" role="tablist" style="margin-bottom:16px">
       <button type="button" class="aba-filtro ativa" data-aba-principal="analise"
         role="tab" aria-selected="true">Análise de Preço</button>
@@ -718,6 +751,31 @@ export async function render(raiz, ctx) {
           <select id="filtro-subcategoria"><option value="">Todas</option></select></label>
         <label class="campo"><span>Família</span>
           <select id="filtro-familia"><option value="">Todas</option></select></label>
+        <label class="campo"><span>Status XML</span>
+          <select id="filtro-xml">
+            <option value="">Todos</option>
+            <option value="XML OK">XML OK</option>
+            <option value="ERRO DE ENTRADA">ERRO DE ENTRADA</option>
+            <option value="SEM XML">SEM XML</option>
+            <option value="XML…">Confrontando (XML…)</option>
+          </select></label>
+        <label class="campo"><span>Diagnóstico</span>
+          <select id="filtro-diagnostico">
+            <option value="">Todos</option>
+            <option value="abaixo">Abaixo da margem alvo</option>
+            <option value="prejuizo">Prejuízo Direto</option>
+            <option value="custo_tabelado">CUSTO &gt; TABELADO</option>
+            <option value="adequada">Margem adequada</option>
+          </select></label>
+        <label class="campo"><span>Regra do NOVO PREÇO</span>
+          <select id="filtro-regra">
+            <option value="">Todas</option>
+            ${[1,2,3,4,5,6,7,8,9].map((n) => `<option value="${n}">Regra ${String(n).padStart(2, '0')}</option>`).join('')}
+            <option value="sem_regra">Sem regra (sem custo atual)</option>
+          </select></label>
+        <label class="campo"><span>CFOP</span>
+          <input type="search" id="filtro-cfop" inputmode="numeric"
+                 placeholder="Ex.: 5910"></label>
       </div>
     </div>
 
@@ -733,11 +791,14 @@ export async function render(raiz, ctx) {
           <button type="button" class="botao-pequeno" id="analise-completa">Análise Completa</button>
           <button type="button" class="botao-pequeno" id="imprimir">Imprimir</button>
           <button type="button" class="botao-pequeno" id="exportar">Exportar Excel</button>
+          <button type="button" class="botao-pequeno" id="copiar-filtradas"
+            title="Copia todas as linhas filtradas no formato do CP, uma por linha">CP filtradas</button>
           <button type="button" class="botao-pequeno" id="exportar-resumo">Exportar Resumo</button>
         </div>
       </div>
 
       <input type="file" id="arquivo" accept=".xlsx,.xls,.csv,.tsv,.txt" hidden>
+      <div id="resumo-dia" aria-label="Resumo do dia"></div>
       <div id="tabela"></div>
       <div id="historico-custos-rodape" style="margin-top:10px;background:#e5e7eb;
            border:1px solid #d1d5db;border-radius:4px;padding:6px 10px;
@@ -781,6 +842,8 @@ export async function render(raiz, ctx) {
             ${podeEditar ? '<button type="button" class="botao-pequeno" data-acao-selecionada="editar" hidden>Editar</button>' : ''}
             ${podeEditar && podeExcluir ? '<button type="button" class="botao-pequeno botao-perigo" data-acao-selecionada="excluir" hidden>Excluir</button>' : ''}
             <span class="sub" id="bonificacoes-resumo"></span>
+            <button type="button" class="botao-pequeno" id="copiar-bonificacoes"
+              title="Copia as bonificações exibidas no formato do CP, uma por linha">CP filtradas</button>
           </div>
         </div>
         <div id="tabela-bonificacoes"></div>
@@ -946,6 +1009,11 @@ export async function render(raiz, ctx) {
   const selCategoria = raiz.querySelector('#filtro-categoria');
   const selSubcategoria = raiz.querySelector('#filtro-subcategoria');
   const selFamilia = raiz.querySelector('#filtro-familia');
+  const selXml = raiz.querySelector('#filtro-xml');
+  const selDiagnostico = raiz.querySelector('#filtro-diagnostico');
+  const selRegra = raiz.querySelector('#filtro-regra');
+  const campoCfop = raiz.querySelector('#filtro-cfop');
+  const resumoDia = raiz.querySelector('#resumo-dia');
   const catSelCategoria = raiz.querySelector('#cat-filtro-categoria');
   const catSelSubcategoria = raiz.querySelector('#cat-filtro-subcategoria');
   const catCampoFamilia = raiz.querySelector('#cat-filtro-familia');
@@ -2468,6 +2536,7 @@ export async function render(raiz, ctx) {
   let bonifEstado = 'aguardando'; // aguardando | carregando | pronto | erro
   let bonifListaSintetica = [];
   let bonifErro = '';
+  let ultimaListaBonificacoes = [];
   const confrontoDe = (l) => mapaXml.get(l.id) || bonifConfronto.get(l.id);
   const linhaPorId = (id) => linhas.find((x) => x.id === id) || bonifSinteticas.get(id);
 
@@ -3028,6 +3097,67 @@ export async function render(raiz, ctx) {
     return true;
   }
 
+  const statusXmlDe = (l) => confrontoDe(l)?.texto || 'XML…';
+  const cfopDe = (l) => String(confrontoDe(l)?.item?.cfop || '').trim();
+  function diagnosticoDe(l, np = null) {
+    const calculo = np || calcularNovoPreco(l, Number(l.custo_anterior) || 0,
+      Number(l.custo_atual) || 0, contextoRegra(l));
+    if (calculo.diagnostico) return 'custo_tabelado';
+    const praticada = Number(l.margem_praticada) || 0;
+    const alvoMargem = Number(l.margem_lucro) || 0;
+    if (praticada < 0) return 'prejuizo';
+    if (praticada < alvoMargem) return 'abaixo';
+    return 'adequada';
+  }
+
+  function desenharResumoDia() {
+    if (!resumoDia) return;
+    const contagens = { ok: 0, erro: 0, sem: 0, pendente: 0, abaixo: 0, custoSubiu: 0 };
+    for (const l of linhas) {
+      const status = statusXmlDe(l);
+      if (status === 'XML OK') contagens.ok += 1;
+      else if (status === 'ERRO DE ENTRADA') contagens.erro += 1;
+      else if (status === 'SEM XML') contagens.sem += 1;
+      else contagens.pendente += 1;
+      if (diagnosticoDe(l) === 'abaixo') contagens.abaixo += 1;
+      if ((Number(l.custo_atual) || 0) > (Number(l.custo_anterior) || 0)) {
+        contagens.custoSubiu += 1;
+      }
+    }
+    const botao = (acao, rotulo, valor, classe = '') => {
+      const ativo = (acao === 'xml' && xmlFiltro === valor)
+        || (acao === 'diagnostico' && diagnosticoFiltro === valor)
+        || (acao === 'variacao' && variacao === valor);
+      return `<button type="button" class="${classe}${ativo ? ' ativo' : ''}"
+        data-resumo-acao="${acao}" data-resumo-valor="${ui.esc(valor)}"
+        aria-pressed="${ativo}" title="Clique para filtrar; clique de novo para limpar">${rotulo}</button>`;
+    };
+    resumoDia.innerHTML = `<span class="rotulo">Resumo do dia:</span>`
+      + botao('xml', `XML OK ${ui.num(contagens.ok, 0)}`, 'XML OK', 'ok')
+      + botao('xml', `ERRO DE ENTRADA ${ui.num(contagens.erro, 0)}`, 'ERRO DE ENTRADA', 'erro')
+      + botao('xml', `SEM XML ${ui.num(contagens.sem, 0)}`, 'SEM XML')
+      + (contagens.pendente
+        ? botao('xml', `Confrontando ${ui.num(contagens.pendente, 0)}`, 'XML…') : '')
+      + botao('diagnostico', `Abaixo da margem ${ui.num(contagens.abaixo, 0)}`, 'abaixo')
+      + botao('variacao', `Custo subiu ${ui.num(contagens.custoSubiu, 0)}`, 'custo_maior');
+    for (const b of resumoDia.querySelectorAll('[data-resumo-acao]')) {
+      b.addEventListener('click', () => {
+        const { resumoAcao: acao, resumoValor: valor } = b.dataset;
+        if (acao === 'xml') {
+          xmlFiltro = xmlFiltro === valor ? '' : valor;
+          if (selXml) selXml.value = xmlFiltro;
+        } else if (acao === 'diagnostico') {
+          diagnosticoFiltro = diagnosticoFiltro === valor ? '' : valor;
+          if (selDiagnostico) selDiagnostico.value = diagnosticoFiltro;
+        } else if (acao === 'variacao') {
+          variacao = variacao === valor ? '' : valor;
+          if (selVariacao) selVariacao.value = variacao;
+        }
+        desenhar();
+      });
+    }
+  }
+
   function filtradas() {
     const skuTexto = skuFiltro.trim().toLowerCase();
     const descTexto = descricaoFiltro.trim().toLowerCase();
@@ -3064,6 +3194,17 @@ export async function render(raiz, ctx) {
         const combina = codigo.includes(fornTexto) || nome.includes(fornTexto)
           || `${codigo} - ${nome}`.includes(fornTexto);
         if (!combina) return false;
+      }
+
+      if (xmlFiltro && statusXmlDe(l) !== xmlFiltro) return false;
+      if (cfopFiltro && !cfopDe(l).includes(cfopFiltro)) return false;
+      if (diagnosticoFiltro || regraFiltro) {
+        const np = calcularNovoPreco(l, Number(l.custo_anterior) || 0,
+          Number(l.custo_atual) || 0, contextoRegra(l));
+        if (diagnosticoFiltro && diagnosticoDe(l, np) !== diagnosticoFiltro) return false;
+        if (regraFiltro === 'sem_regra' && np.regra !== null) return false;
+        if (regraFiltro && regraFiltro !== 'sem_regra'
+            && String(np.regra || '') !== regraFiltro) return false;
       }
 
       return true;
@@ -3120,6 +3261,7 @@ export async function render(raiz, ctx) {
     const visiveis = lista.slice(0, exibidas);
     if (linhaClicadaId && !visiveis.some((l) => l.id === linhaClicadaId)) linhaClicadaId = null;
     atualizarBotoesSelecionada();
+    desenharResumoDia();
     resumo.textContent = `${ui.num(lista.length, 0)} linha(s)`;
 
     if (!lista.length) {
@@ -3151,10 +3293,10 @@ export async function render(raiz, ctx) {
       <div class="tabela-rolagem"><table class="tabela-relatorio">
         <thead>
           <tr>
-            <th class="col-marcar">Regra</th>
-            <th>Loja</th>
-            <th>SKU</th>
-            <th>Descrição do Produto</th>
+            <th class="col-marcar col-fixa col-fixa-1">Regra</th>
+            <th class="col-fixa col-fixa-2">Loja</th>
+            <th class="col-fixa col-fixa-3">SKU</th>
+            <th class="col-fixa col-fixa-4">Descrição do Produto</th>
             <th>NFE<br>Entrada</th>
             <th>XML<br>Entrada</th>
             <th class="num">XML</th>
@@ -3189,7 +3331,7 @@ export async function render(raiz, ctx) {
             const prejuizo = praticada < 0 ? atual - preco : 0;
             const np = calcularNovoPreco(l, anterior, atual, contextoRegra(l));
 
-            return `<tr class="${l.marcado ? 'linha-marcada' : ''}${l.id === linhaClicadaId ? ' linha-selecionada' : ''}"${l.id === linhaClicadaId ? ' style="outline:2px solid #2563eb;outline-offset:-2px"' : ''}
+            return `<tr tabindex="-1" class="${l.marcado ? 'linha-marcada' : ''}${l.id === linhaClicadaId ? ' linha-selecionada' : ''}"${l.id === linhaClicadaId ? ' style="outline:2px solid #2563eb;outline-offset:-2px"' : ''}
               data-id="${ui.esc(l.id || '')}"
               data-produto="${ui.esc(l.produto_id || '')}"
               data-loja="${ui.esc(l.loja_id || '')}"
@@ -3198,7 +3340,7 @@ export async function render(raiz, ctx) {
               data-custo-atual="${l.custo_atual ?? ''}"
               data-preco-online="${l.preco_online ?? ''}"
               data-novo-preco="${np.novo ?? ''}">
-            <td class="col-marcar">${podeEditar && !l.sinteticaBonif
+            <td class="col-marcar col-fixa col-fixa-1">${podeEditar && !l.sinteticaBonif
               ? `<button type="button" class="marcar ${l.marcado ? 'on' : ''}"
                    data-marcar="${ui.esc(l.id)}" title="Regra ${
                      np.regra === null ? '—' : String(np.regra).padStart(2, '0')} · ${
@@ -3207,9 +3349,9 @@ export async function render(raiz, ctx) {
               : `<span class="marcar" title="Regra ${
                      np.regra === null ? '—' : String(np.regra).padStart(2, '0')}">${
                      np.regra === null ? '—' : String(np.regra).padStart(2, '0')}</span>`}</td>
-            <td>${ui.esc(siglaLoja(l.loja))}</td>
-            <td class="mono">${ui.esc(l.sku || '')}</td>
-            <td>${ui.esc(l.descricao || '')}</td>
+            <td class="col-fixa col-fixa-2">${ui.esc(siglaLoja(l.loja))}</td>
+            <td class="mono col-fixa col-fixa-3">${ui.esc(l.sku || '')}</td>
+            <td class="col-fixa col-fixa-4">${ui.esc(l.descricao || '')}</td>
             <td>${ui.esc(l.embal_entrada || '—')} @ ${l.qtd_nf_entrada === null || l.qtd_nf_entrada === undefined
               ? '—' : Number(l.qtd_nf_entrada).toLocaleString('pt-BR', { maximumFractionDigits: 3 })}</td>
             <td>${(() => { const item = confrontoDe(l)?.item;
@@ -3505,6 +3647,7 @@ export async function render(raiz, ctx) {
       || (Number(a.cod_fornecedor) || 0) - (Number(b.cod_fornecedor) || 0)
       || (Number(a.numero_nf) || 0) - (Number(b.numero_nf) || 0)
       || String(a.sku).localeCompare(String(b.sku)));
+    ultimaListaBonificacoes = lista;
     const notas = new Set(lista.map((l) =>
       `${l.loja_id || l.loja}|${l.numero_nf}|${l.serie_nf}`)).size;
     resumoBonificacoes.textContent =
@@ -4489,6 +4632,106 @@ export async function render(raiz, ctx) {
     }
   }
 
+  function selecionarLinha(tr, { focar = false } = {}) {
+    if (!tr) return;
+    for (const outra of raiz.querySelectorAll('#tabela tbody tr.linha-selecionada, #tabela-bonificacoes tbody tr.linha-selecionada')) {
+      outra.classList.remove('linha-selecionada');
+      outra.style.outline = '';
+    }
+    tr.classList.add('linha-selecionada');
+    linhaClicadaId = tr.dataset.id || null;
+    atualizarBotoesSelecionada();
+    tr.style.outline = '2px solid #2563eb';
+    tr.style.outlineOffset = '-2px';
+    if (focar) {
+      tr.focus({ preventScroll: true });
+      tr.scrollIntoView({ block: 'nearest' });
+    }
+    mostrarHistoricoRodape(tr);
+    mostrarCategorias(tr);
+    mostrarVendas(tr);
+    mostrarCadastro(tr);
+    mostrarHistorico(tr);
+    marcarDadosGerais(tr);
+    marcarNfe(tr);
+    mostrarWebProduto(tr);
+    mostrarCcgProduto(tr);
+  }
+
+  // Setas ↑/↓ (e PageUp/PageDown) trocam a linha selecionada sem mouse,
+  // alimentando Nfe/Cadastro/Web/CCG igual ao clique. Não interfere ao
+  // digitar em campo/botão; no fim das 100 exibidas, carrega mais.
+  function navegarLinhas(ev, container) {
+    if (!['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp'].includes(ev.key)) return;
+    if (ev.target.closest('input, select, textarea, button, a, [contenteditable]')) return;
+    const linhasTabela = [...container.querySelectorAll('tbody tr[data-id]')];
+    if (!linhasTabela.length) return;
+    const atual = linhasTabela.findIndex((tr) => tr.dataset.id === linhaClicadaId);
+    const passo = ev.key === 'PageDown' ? 10 : ev.key === 'PageUp' ? -10
+      : ev.key === 'ArrowDown' ? 1 : -1;
+    let destino = atual < 0 ? (passo > 0 ? 0 : linhasTabela.length - 1) : atual + passo;
+    ev.preventDefault();
+    if (destino >= linhasTabela.length && container === alvo
+        && filtradas().length > linhasTabela.length) {
+      exibidas += PAGINA;
+      desenhar(true);
+      const novas = [...alvo.querySelectorAll('tbody tr[data-id]')];
+      selecionarLinha(novas[Math.min(destino, novas.length - 1)], { focar: true });
+      return;
+    }
+    destino = Math.max(0, Math.min(destino, linhasTabela.length - 1));
+    selecionarLinha(linhasTabela[destino], { focar: true });
+  }
+  alvo.addEventListener('keydown', (ev) => navegarLinhas(ev, alvo));
+  alvoBonificacoes.addEventListener('keydown', (ev) => navegarLinhas(ev, alvoBonificacoes));
+
+  function textoCp(linha) {
+    const np = calcularNovoPreco(linha, Number(linha.custo_anterior) || 0,
+      Number(linha.custo_atual) || 0, contextoRegra(linha));
+    return [
+      linha.sku || '',
+      linha.descricao || '',
+      '',
+      linha.custo_atual === null || linha.custo_atual === undefined
+        ? '' : moeda(linha.custo_atual).replace(/\u00a0/g, ' '),
+      'VENDA',
+      np.novo === null ? '' : moeda(np.novo).replace(/\u00a0/g, ' '),
+    ].join('\t');
+  }
+
+  async function copiarTextoCp(texto, mensagem) {
+    try {
+      await navigator.clipboard.writeText(texto);
+      ui.toast(mensagem);
+    } catch {
+      const area = document.createElement('textarea');
+      area.value = texto;
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      const copiou = document.execCommand('copy');
+      area.remove();
+      ui.toast(copiou ? mensagem : 'Não foi possível copiar.',
+        copiou ? undefined : 'erro');
+    }
+  }
+
+  async function copiarLinhasCp(lista) {
+    if (!lista.length) {
+      ui.toast('Nenhuma linha filtrada para copiar.', 'erro');
+      return;
+    }
+    await aguardarCurvaA();
+    await copiarTextoCp(lista.map(textoCp).join('\n'),
+      lista.length === 1 ? 'Linha copiada.'
+        : `${ui.num(lista.length, 0)} linhas copiadas no formato CP.`);
+  }
+  raiz.querySelector('#copiar-filtradas')?.addEventListener('click',
+    () => copiarLinhasCp(filtradas()));
+  raiz.querySelector('#copiar-bonificacoes')?.addEventListener('click',
+    () => copiarLinhasCp(ultimaListaBonificacoes));
+
   function ligar(container = alvo) {
     container.querySelector('#carregar-mais')?.addEventListener('click', () => {
       exibidas += PAGINA;
@@ -4499,24 +4742,7 @@ export async function render(raiz, ctx) {
       tr.style.cursor = 'pointer';
       tr.addEventListener('click', (ev) => {
         if (ev.target.closest('button')) return;
-        for (const outra of raiz.querySelectorAll('#tabela tbody tr.linha-selecionada, #tabela-bonificacoes tbody tr.linha-selecionada')) {
-          outra.classList.remove('linha-selecionada');
-          outra.style.outline = '';
-        }
-        tr.classList.add('linha-selecionada');
-        linhaClicadaId = tr.dataset.id || null;
-        atualizarBotoesSelecionada();
-        tr.style.outline = '2px solid #2563eb';
-        tr.style.outlineOffset = '-2px';
-        mostrarHistoricoRodape(tr);
-        mostrarCategorias(tr);
-        mostrarVendas(tr);
-        mostrarCadastro(tr);
-        mostrarHistorico(tr);
-        marcarDadosGerais(tr);
-        marcarNfe(tr);
-        mostrarWebProduto(tr);
-        mostrarCcgProduto(tr);
+        selecionarLinha(tr);
       });
     }
 
@@ -4527,36 +4753,7 @@ export async function render(raiz, ctx) {
       b.addEventListener('click', async () => {
         const linha = linhaPorId(b.dataset.copiar);
         if (!linha) return;
-        await aguardarCurvaA();
-
-        const np = calcularNovoPreco(linha, Number(linha.custo_anterior) || 0,
-          Number(linha.custo_atual) || 0, contextoRegra(linha));
-        const texto = [
-          linha.sku || '',
-          linha.descricao || '',
-          '',
-          linha.custo_atual === null || linha.custo_atual === undefined
-            ? '' : moeda(linha.custo_atual).replace(/\u00a0/g, ' '),
-          'VENDA',
-          np.novo === null ? '' : moeda(np.novo).replace(/\u00a0/g, ' '),
-        ].join('\t');
-
-        try {
-          await navigator.clipboard.writeText(texto);
-          ui.toast('Linha copiada.');
-        } catch {
-          // Sem permissão da área de transferência: caminho antigo.
-          const area = document.createElement('textarea');
-          area.value = texto;
-          area.style.position = 'fixed';
-          area.style.opacity = '0';
-          document.body.appendChild(area);
-          area.select();
-          const copiou = document.execCommand('copy');
-          area.remove();
-          ui.toast(copiou ? 'Linha copiada.' : 'Não foi possível copiar.',
-            copiou ? undefined : 'erro');
-        }
+        await copiarLinhasCp([linha]);
       });
     }
 
@@ -5189,6 +5386,14 @@ export async function render(raiz, ctx) {
     }
   });
   selVariacao.addEventListener('change', () => { variacao = selVariacao.value; desenhar(); });
+  selXml?.addEventListener('change', () => { xmlFiltro = selXml.value; desenhar(); });
+  selDiagnostico?.addEventListener('change', () => {
+    diagnosticoFiltro = selDiagnostico.value; desenhar();
+  });
+  selRegra?.addEventListener('change', () => { regraFiltro = selRegra.value; desenhar(); });
+  if (campoCfop) aoDigitar(campoCfop, (valor) => {
+    cfopFiltro = valor.replace(/\D/g, '');
+  });
   selPeriodo.addEventListener('change', () => { periodo = selPeriodo.value; desenhar(); });
   selOrdenar.addEventListener('change', () => { ordenar = selOrdenar.value; desenhar(); });
 
