@@ -627,6 +627,8 @@ export async function render(raiz, ctx) {
         role="tab" aria-selected="false">Regras</button>
       <button type="button" class="aba-filtro" data-aba-principal="nfe"
         role="tab" aria-selected="false">Nfe</button>
+      <button type="button" class="aba-filtro" data-aba-principal="bonificacoes"
+        role="tab" aria-selected="false">Bonificações</button>
       <button type="button" class="aba-filtro" data-aba-principal="categorias"
         role="tab" aria-selected="false">Categorias</button>
       <button type="button" class="aba-filtro" data-aba-principal="vendas"
@@ -723,8 +725,8 @@ export async function render(raiz, ctx) {
       <div class="cartao-topo">
         <h2>Análise de alteração de preço</h2>
         <div class="linha-acoes">
-          ${podeEditar ? '<button type="button" class="botao-pequeno" id="editar-selecionada" hidden>Editar</button>' : ''}
-          ${podeEditar && podeExcluir ? '<button type="button" class="botao-pequeno botao-perigo" id="excluir-selecionada" hidden>Excluir</button>' : ''}
+          ${podeEditar ? '<button type="button" class="botao-pequeno" id="editar-selecionada" data-acao-selecionada="editar" hidden>Editar</button>' : ''}
+          ${podeEditar && podeExcluir ? '<button type="button" class="botao-pequeno botao-perigo" id="excluir-selecionada" data-acao-selecionada="excluir" hidden>Excluir</button>' : ''}
           <span class="sub" id="resumo"></span>
           ${podeEditar ? '<button type="button" class="botao-pequeno" id="adicionar">Adicionar linha</button>' : ''}
           ${podeEditar ? '<button type="button" class="botao-pequeno" id="importar">Importar lista</button>' : ''}
@@ -768,6 +770,20 @@ export async function render(raiz, ctx) {
         <div class="cartao-topo"><h2>Nfe</h2>
           <div id="nfe-acoes" style="display:flex;gap:8px"></div></div>
         <div id="nfe-conteudo" class="sub">Clique em uma linha da tabela "Análise de alteração de preço" para localizar o XML da nota fiscal e gerar o DANFE aqui.</div>
+      </div>
+    </div>
+
+    <div id="painel-bonificacoes" class="oculto">
+      <div class="cartao">
+        <div class="cartao-topo">
+          <h2 id="bonificacoes-titulo">Análise de bonificações do dia</h2>
+          <div class="linha-acoes">
+            ${podeEditar ? '<button type="button" class="botao-pequeno" data-acao-selecionada="editar" hidden>Editar</button>' : ''}
+            ${podeEditar && podeExcluir ? '<button type="button" class="botao-pequeno botao-perigo" data-acao-selecionada="excluir" hidden>Excluir</button>' : ''}
+            <span class="sub" id="bonificacoes-resumo"></span>
+          </div>
+        </div>
+        <div id="tabela-bonificacoes"></div>
       </div>
     </div>
 
@@ -892,27 +908,33 @@ export async function render(raiz, ctx) {
 
   const alvo = raiz.querySelector('#tabela');
   const resumo = raiz.querySelector('#resumo');
+  const alvoBonificacoes = raiz.querySelector('#tabela-bonificacoes');
+  const tituloBonificacoes = raiz.querySelector('#bonificacoes-titulo');
+  const resumoBonificacoes = raiz.querySelector('#bonificacoes-resumo');
   function atualizarBotoesSelecionada() {
-    const mostrar = !!linhaClicadaId;
-    const be = raiz.querySelector('#editar-selecionada');
-    const bx = raiz.querySelector('#excluir-selecionada');
-    if (be) be.hidden = !mostrar;
-    if (bx) bx.hidden = !mostrar;
+    const mostrar = !!linhaClicadaId && linhas.some((x) => x.id === linhaClicadaId);
+    for (const b of raiz.querySelectorAll('[data-acao-selecionada]')) {
+      b.hidden = !mostrar;
+    }
   }
-  raiz.querySelector('#editar-selecionada')?.addEventListener('click', () => {
-    const l = linhas.find((x) => x.id === linhaClicadaId);
-    if (l) abrirFormulario(l);
-  });
-  raiz.querySelector('#excluir-selecionada')?.addEventListener('click', async () => {
-    if (!linhaClicadaId || !window.confirm('Excluir esta linha?')) return;
-    try {
-      await excluir('preco_analises', linhaClicadaId);
-      linhaClicadaId = null;
-      atualizarBotoesSelecionada();
-      ui.toast('Linha excluída.');
-      await carregar();
-    } catch (erro) { ui.toast(erro.message, 'erro'); }
-  });
+  for (const b of raiz.querySelectorAll('[data-acao-selecionada="editar"]')) {
+    b.addEventListener('click', () => {
+      const l = linhas.find((x) => x.id === linhaClicadaId);
+      if (l) abrirFormulario(l);
+    });
+  }
+  for (const b of raiz.querySelectorAll('[data-acao-selecionada="excluir"]')) {
+    b.addEventListener('click', async () => {
+      if (!linhaClicadaId || !window.confirm('Excluir esta linha?')) return;
+      try {
+        await excluir('preco_analises', linhaClicadaId);
+        linhaClicadaId = null;
+        atualizarBotoesSelecionada();
+        ui.toast('Linha excluída.');
+        await carregar();
+      } catch (erro) { ui.toast(erro.message, 'erro'); }
+    });
+  }
   const campoSku = raiz.querySelector('#filtro-sku');
   const campoDescricao = raiz.querySelector('#filtro-descricao');
   const campoFornecedor = raiz.querySelector('#filtro-fornecedor');
@@ -934,6 +956,7 @@ export async function render(raiz, ctx) {
   const painelAnalise = raiz.querySelector('#painel-analise');
   const painelRegras = raiz.querySelector('#painel-regras');
   const painelNfe = raiz.querySelector('#painel-nfe');
+  const painelBonificacoes = raiz.querySelector('#painel-bonificacoes');
   const painelCategorias = raiz.querySelector('#painel-categorias');
   const painelVendas = raiz.querySelector('#painel-vendas');
   const painelHistorico = raiz.querySelector('#painel-historico');
@@ -971,6 +994,7 @@ export async function render(raiz, ctx) {
     painelAnalise.classList.toggle('oculto', aba !== 'analise');
     painelRegras.classList.toggle('oculto', aba !== 'regras');
     painelNfe.classList.toggle('oculto', aba !== 'nfe');
+    painelBonificacoes.classList.toggle('oculto', aba !== 'bonificacoes');
     painelCategorias.classList.toggle('oculto', aba !== 'categorias');
     painelVendas.classList.toggle('oculto', aba !== 'vendas');
     painelHistorico.classList.toggle('oculto', aba !== 'historico');
@@ -980,6 +1004,7 @@ export async function render(raiz, ctx) {
     painelCcg.classList.toggle('oculto', aba !== 'ccg');
     if (aba === 'compra-venda') gerarDadosGeraisSePendente();
     if (aba === 'nfe') ajustarAlturaFrame(raiz.querySelector('#nfe-frame'), '.folha');
+    if (aba === 'bonificacoes') desenharBonificacoes();
     if (aba === 'web') carregarWebSePendente();
     if (aba === 'ccg') carregarCcgSePendente();
     // A seta só faz sentido na aba Análise de Preço (onde ficam os filtros).
@@ -2411,6 +2436,17 @@ export async function render(raiz, ctx) {
   // 279 linhas do dia: 271 XML OK, 8 SEM XML, 0 ERRO DE ENTRADA.
   let mapaXml = new Map();
   let xmlCargaChave = '';
+  let xmlConfrontoEstado = 'aguardando'; // aguardando | carregando | pronto | erro
+  // Bonificações que só existem no XML (nota só de bonificação não entra
+  // na Análise): linhas montadas do XML + cadastro p/ a aba Bonificações.
+  const bonifSinteticas = new Map();
+  const bonifConfronto = new Map();
+  let bonifCacheData = '';
+  let bonifEstado = 'aguardando'; // aguardando | carregando | pronto | erro
+  let bonifListaSintetica = [];
+  let bonifErro = '';
+  const confrontoDe = (l) => mapaXml.get(l.id) || bonifConfronto.get(l.id);
+  const linhaPorId = (id) => linhas.find((x) => x.id === id) || bonifSinteticas.get(id);
 
   const soDig = (v) => String(v ?? '').replace(/\D/g, '');
   const inteiroDe = (v) => {
@@ -2501,7 +2537,9 @@ export async function render(raiz, ctx) {
       const sim = comuns / Math.max(1, Math.min(tokens.size, tokensXml.size));
       return { it, ident, vok, qok, cokEntrada, cokUnitario, sim, comuns, qMax };
     });
-    const escolhido = avaliados.find((a) => a.ident)
+    const escolhido = avaliados.filter((a) => a.ident)
+        .sort((a, b) => ((b.vok + b.qok + b.cokEntrada) - (a.vok + a.qok + a.cokEntrada))
+          || (b.sim - a.sim))[0]
       || avaliados.filter((a) => a.vok && (a.qok || a.cokEntrada))
         .sort((a, b) => b.sim - a.sim)[0]
       || avaliados.filter((a) => a.sim >= 0.34 && a.comuns >= 2
@@ -2572,6 +2610,7 @@ export async function render(raiz, ctx) {
     const chaveCarga = snapshot.map((l) => l.id).join(',');
     if (!snapshot.length || chaveCarga === xmlCargaChave) return;
     xmlCargaChave = chaveCarga;
+    xmlConfrontoEstado = 'carregando';
     mapaXml = new Map();
     try {
       // notas distintas da tela -> metadados no Radar XML pela chave
@@ -2671,17 +2710,19 @@ export async function render(raiz, ctx) {
       }
       if (xmlCargaChave !== chaveCarga) return; // trocou de dia no caminho
       mapaXml = resultado;
+      xmlConfrontoEstado = 'pronto';
       desenhar(true);
     } catch (erro) {
       if (xmlCargaChave !== chaveCarga) return;
       xmlCargaChave = '';
+      xmlConfrontoEstado = 'erro';
       ui.toast(`Aviso: confronto com o XML não carregou (${erro.message}).`, 'erro');
       desenhar(true);
     }
   }
 
   function celulaXml(l) {
-    const r = mapaXml.get(l.id);
+    const r = confrontoDe(l);
     if (!r) {
       return '<span class="diag alerta" title="Confrontando com o Radar XML…">XML…</span>';
     }
@@ -2917,6 +2958,7 @@ export async function render(raiz, ctx) {
 
     if (!lista.length) {
       alvo.innerHTML = ui.vazio('Nenhum registro. Use "Adicionar linha" ou "Importar lista".');
+      desenharBonificacoes();
       return;
     }
 
@@ -2928,10 +2970,18 @@ export async function render(raiz, ctx) {
 
     const resumoFiltros = partesFiltro.length ? ` · filtro: ${partesFiltro.join(' · ')}` : '';
 
+    alvo.innerHTML = tabelaAnaliseHtml(lista, visiveis);
+    ligar(alvo);
+    desenharBonificacoes();
+  }
+
+  // Mesma tabela da Análise de alteração de preço, reaproveitada na aba
+  // Bonificações (mesmas colunas, rodapé e botões CP/marcar).
+  function tabelaAnaliseHtml(lista, visiveis) {
     const variacaoCusto = lista.reduce((s, l) => s + (
       (Number(l.custo_atual) || 0) - (Number(l.custo_anterior) || 0)), 0);
 
-    alvo.innerHTML = `
+    return `
       <div class="tabela-rolagem"><table class="tabela-relatorio">
         <thead>
           <tr>
@@ -2982,24 +3032,26 @@ export async function render(raiz, ctx) {
               data-custo-atual="${l.custo_atual ?? ''}"
               data-preco-online="${l.preco_online ?? ''}"
               data-novo-preco="${np.novo ?? ''}">
-            <td class="col-marcar">${podeEditar
+            <td class="col-marcar">${podeEditar && !l.sinteticaBonif
               ? `<button type="button" class="marcar ${l.marcado ? 'on' : ''}"
                    data-marcar="${ui.esc(l.id)}" title="Regra ${
                      np.regra === null ? '—' : String(np.regra).padStart(2, '0')} · ${
                      l.marcado ? 'Desmarcar linha' : 'Marcar linha em azul'}">${
                      np.regra === null ? '—' : String(np.regra).padStart(2, '0')}</button>`
-              : ''}</td>
+              : `<span class="marcar" title="Regra ${
+                     np.regra === null ? '—' : String(np.regra).padStart(2, '0')}">${
+                     np.regra === null ? '—' : String(np.regra).padStart(2, '0')}</span>`}</td>
             <td>${ui.esc(siglaLoja(l.loja))}</td>
             <td class="mono">${ui.esc(l.sku || '')}</td>
             <td>${ui.esc(l.descricao || '')}</td>
             <td>${ui.esc(l.embal_entrada || '—')} @ ${l.qtd_nf_entrada === null || l.qtd_nf_entrada === undefined
               ? '—' : Number(l.qtd_nf_entrada).toLocaleString('pt-BR', { maximumFractionDigits: 3 })}</td>
-            <td>${(() => { const item = mapaXml.get(l.id)?.item;
+            <td>${(() => { const item = confrontoDe(l)?.item;
               return item ? `${ui.esc(item.uCom || '—')} @ ${Number(item.qCom || 0)
                 .toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`
                 : '—'; })()}</td>
             <td>${celulaXml(l)}</td>
-            <td class="mono">${ui.esc(mapaXml.get(l.id)?.item?.cfop || '—')}
+            <td class="mono">${ui.esc(confrontoDe(l)?.item?.cfop || '—')}
               <button type="button" class="marcar" data-copiar="${ui.esc(l.id)}"
                 title="Copiar linha: SKU, descrição, custo atual, VENDA, novo preço">CP</button></td>
             ${(() => {
@@ -3052,14 +3104,258 @@ export async function render(raiz, ctx) {
         <button type="button" class="botao-pequeno" id="carregar-mais">
           Carregar mais (${visiveis.length} de ${lista.length})</button></div>` : ''}`;
 
-    ligar();
+  }
+
+  // Aba Bonificações: itens de remessa em bonificação (CFOP 5910 dentro
+  // do estado / 6910 fora do estado) referentes ao dia selecionado na aba
+  // Análise de Preço, na mesma tabela da Análise de alteração de preço.
+  // Entram (a) as linhas da Análise do dia cujo item confrontado no XML é
+  // 5910/6910 (bonificação dentro de nota de venda) e (b) os itens
+  // 5910/6910 dos XMLs emitidos no dia que não têm linha na Análise (nota
+  // só de bonificação não entra na Análise), montados do XML + cadastro.
+  // Item com linha na Análise em outro dia não duplica: aparece no dia da
+  // entrada, pela linha da Análise.
+  async function carregarBonificacoesXml(dataAlvo) {
+    bonifCacheData = dataAlvo;
+    bonifEstado = 'carregando';
+    bonifErro = '';
+    try {
+      const seguinte = new Date(new Date(`${dataAlvo}T12:00:00Z`).getTime() + 86400000)
+        .toISOString().slice(0, 10);
+      const { data: rows, error } = await sb.from('xml_baixados')
+        .select('id, loja_id, chave, xml, emitida_em')
+        .gte('emitida_em', `${dataAlvo}T03:00:00Z`)
+        .lt('emitida_em', `${seguinte}T03:00:00Z`)
+        .limit(1000);
+      if (error) throw new Error(error.message);
+      const itensBonif = [];
+      for (const row of rows || []) {
+        if (!row.xml || !row.xml.includes('<det')) continue;
+        const nota = analisarXmlNota(row);
+        for (const item of nota.itens) {
+          if (['5910', '6910'].includes(String(item.cfop || '').trim())) {
+            itensBonif.push({ nota, item });
+          }
+        }
+      }
+      if (bonifCacheData !== dataAlvo) return;
+      if (!itensBonif.length) {
+        bonifListaSintetica = [];
+        bonifEstado = 'pronto';
+        desenharBonificacoes();
+        return;
+      }
+
+      // já tem linha na Análise (em qualquer dia)? então não monta outra
+      const nnfs = [...new Set(itensBonif.map(({ nota }) => nota.nnf).filter(Boolean))];
+      const { data: linhasNf, error: erroLinhas } = await sb.from('preco_analises')
+        .select('id, data, loja_id, sku, numero_nf, serie_nf, valor_compra, qtd_nf_entrada')
+        .in('numero_nf', nnfs).limit(1000);
+      if (erroLinhas) throw new Error(erroLinhas.message);
+      const qMaxDe = (item) => Math.max(...item.quantidades, item.qCom || 0);
+      const pendentes = itensBonif.filter(({ nota, item }) =>
+        !(linhasNf || []).some((l) =>
+          inteiroDe(l.numero_nf) === nota.nnf
+          && (inteiroDe(l.serie_nf) || '0') === nota.serie
+          && (!l.loja_id || l.loja_id === nota.loja_id)
+          && l.valor_compra !== null
+          && Math.abs(Number(l.valor_compra) - item.liquido)
+            <= Math.max(0.06, Math.abs(item.liquido) * 0.003)
+          && (l.qtd_nf_entrada === null
+            || Math.abs(Number(l.qtd_nf_entrada) - qMaxDe(item)) <= 0.01
+            || Math.abs(Number(l.qtd_nf_entrada) - item.qCom) <= 0.01)));
+
+      // fornecedor pelo CNPJ do emitente (exato, depois raiz = filial)
+      const cnpjs = [...new Set(pendentes.map(({ nota }) => nota.emitCnpj).filter(Boolean))];
+      const fornPorCnpj = new Map();
+      if (cnpjs.length) {
+        const { data: forns, error: erroForn } = await sb.from('fornecedores')
+          .select('id, codigo_fornecedor, razao_social, cnpj_cpf')
+          .in('cnpj_cpf', cnpjs);
+        if (erroForn) throw new Error(erroForn.message);
+        for (const f of forns || []) fornPorCnpj.set(soDig(f.cnpj_cpf), f);
+        for (const cnpj of cnpjs.filter((c) => !fornPorCnpj.has(c))) {
+          const { data: filiais } = await sb.from('fornecedores')
+            .select('id, codigo_fornecedor, razao_social, cnpj_cpf')
+            .ilike('cnpj_cpf', `${cnpj.slice(0, 8)}%`).limit(5);
+          if (filiais?.length) fornPorCnpj.set(cnpj, filiais[0]);
+        }
+      }
+
+      // produto: código do fornecedor (PPF), EAN do XML ou cProd = SKU
+      const fornIds = [...new Set([...fornPorCnpj.values()].map((f) => f.id))];
+      const cProds = [...new Set(pendentes.map(({ item }) => item.cProd.trim()).filter(Boolean))];
+      const eans = [...new Set(pendentes.flatMap(({ item }) =>
+        [item.cEAN, item.cEANTrib]).filter((e) => e && !/^0+$/.test(e)))];
+      const produtoPorPpf = new Map();
+      const produtoPorEan = new Map();
+      const produtoPorSku = new Map();
+      if (fornIds.length && cProds.length) {
+        const { data: ppf, error: erroPpf } = await sb.from('produto_por_fornecedor')
+          .select('produto_id, fornecedor_id, codigo_produto_fornecedor')
+          .in('fornecedor_id', fornIds)
+          .in('codigo_produto_fornecedor', cProds).limit(1000);
+        if (erroPpf) throw new Error(erroPpf.message);
+        for (const x of ppf || []) {
+          produtoPorPpf.set(`${x.fornecedor_id}|${String(x.codigo_produto_fornecedor).trim()}`,
+            x.produto_id);
+        }
+      }
+      if (eans.length) {
+        const { data: rowsEan, error: erroEan } = await sb.from('produto_eans')
+          .select('produto_id, ean').in('ean', eans).limit(1000);
+        if (erroEan) throw new Error(erroEan.message);
+        for (const x of rowsEan || []) produtoPorEan.set(soDig(x.ean), x.produto_id);
+      }
+      const skusCProd = cProds.filter((c) => /^\d+$/.test(c));
+      const produtoIds = new Set([...produtoPorPpf.values(), ...produtoPorEan.values()]);
+      const produtosPorId = new Map();
+      if (produtoIds.size || skusCProd.length) {
+        const consultas = [];
+        if (produtoIds.size) {
+          consultas.push(sb.from('produtos')
+            .select('id, sku, descricao, markup, margem_objetiva, margem_realizada')
+            .in('id', [...produtoIds]).limit(1000));
+        }
+        if (skusCProd.length) {
+          consultas.push(sb.from('produtos')
+            .select('id, sku, descricao, markup, margem_objetiva, margem_realizada')
+            .in('sku', skusCProd).limit(1000));
+        }
+        for (const { data: prods, error: erroProd } of await Promise.all(consultas)) {
+          if (erroProd) throw new Error(erroProd.message);
+          for (const pr of prods || []) {
+            produtosPorId.set(pr.id, pr);
+            produtoPorSku.set(String(pr.sku), pr);
+          }
+        }
+      }
+      const ppePorProdutoLoja = new Map();
+      if (produtosPorId.size) {
+        const { data: ppes, error: erroPpe } = await sb
+          .from('produto_por_estabelecimento')
+          .select('loja_id, produto_id, preco_online, preco_offline, custo_reposicao, custo_ultima_compra, custo_ultima_entrada')
+          .in('produto_id', [...produtosPorId.keys()]).limit(1000);
+        if (erroPpe) throw new Error(erroPpe.message);
+        for (const x of ppes || []) ppePorProdutoLoja.set(`${x.produto_id}|${x.loja_id}`, x);
+      }
+      if (bonifCacheData !== dataAlvo) return;
+
+      bonifSinteticas.clear();
+      bonifConfronto.clear();
+      bonifListaSintetica = pendentes.map(({ nota, item }) => {
+        const fornecedor = fornPorCnpj.get(nota.emitCnpj) || null;
+        const produtoId = (fornecedor
+            && produtoPorPpf.get(`${fornecedor.id}|${item.cProd.trim()}`))
+          || produtoPorEan.get(item.cEAN) || produtoPorEan.get(item.cEANTrib)
+          || produtoPorSku.get(item.cProd.trim())?.id || null;
+        const produto = produtoId ? produtosPorId.get(produtoId) : null;
+        const ppe = produtoId
+          ? ppePorProdutoLoja.get(`${produtoId}|${nota.loja_id}`) : null;
+        const qtd = qMaxDe(item) || item.qCom || 0;
+        const custoAtual = qtd ? item.liquido / qtd : 0;
+        const custoAnterior = Number(ppe?.custo_ultima_entrada)
+          || Number(ppe?.custo_reposicao) || Number(ppe?.custo_ultima_compra)
+          || custoAtual;
+        const precoOnline = ppe?.preco_online ?? null;
+        const precoOffline = ppe?.preco_offline ?? null;
+        const preco = Number(precoOffline) || Number(precoOnline) || 0;
+        const margemAlvo = Number(produto?.margem_objetiva) || Number(produto?.markup) || 0;
+        const linha = {
+          id: `xmlbonif:${nota.id}:${item.nItem}`,
+          sinteticaBonif: true,
+          data: dataAlvo,
+          loja_id: nota.loja_id,
+          loja: lojas.find((x) => x.id === nota.loja_id)?.nome || '',
+          produto_id: produtoId,
+          sku: produto ? String(produto.sku) : '—',
+          descricao: produto?.descricao || item.xProd,
+          embal_entrada: (item.uCom || '').replace(/\d+(?:[.,]\d+)?$/, '') || item.uCom || '—',
+          qtd_nf_entrada: qtd,
+          valor_compra: item.liquido,
+          custo_atual: custoAtual,
+          custo_anterior: custoAnterior,
+          custo_gerencial: Number(ppe?.custo_reposicao) || custoAnterior,
+          margem_lucro: margemAlvo,
+          margem_praticada: preco
+            ? ((preco - custoAtual) / preco) * 100
+            : (Number(produto?.margem_realizada) || 0),
+          sugestao_preco: margemAlvo > 0 && margemAlvo < 100
+            ? custoAtual / (1 - margemAlvo / 100) : null,
+          preco_online: precoOnline,
+          preco_offline: precoOffline,
+          numero_nf: nota.nnf,
+          serie_nf: nota.serie,
+          cod_fornecedor: fornecedor?.codigo_fornecedor ?? '—',
+          fornecedor: fornecedor?.razao_social || nota.emitNome || '—',
+          marcado: false,
+        };
+        bonifSinteticas.set(linha.id, linha);
+        bonifConfronto.set(linha.id, {
+          texto: 'XML OK', classe: 'ok', nota, item, motivos: [],
+          detalhe: `NF ${nota.nnf}/${nota.serie} · ${nota.emitNome} · item ${item.cProd} `
+            + `${item.xProd} · XML: ${item.qCom} ${item.uCom}, ${moeda(item.liquido)} `
+            + `· CFOP ${item.cfop} (bonificação; nota sem linha na Análise)`,
+        });
+        return linha;
+      });
+      bonifEstado = 'pronto';
+    } catch (erro) {
+      if (bonifCacheData !== dataAlvo) return;
+      bonifEstado = 'erro';
+      bonifErro = erro.message;
+      bonifListaSintetica = [];
+    }
+    desenharBonificacoes();
+  }
+
+  function desenharBonificacoes() {
+    const dia = dataFiltro ? dataFiltro.split('-').reverse().join('/') : '';
+    tituloBonificacoes.textContent =
+      `Análise de bonificações do dia${dia ? ` ${dia}` : ''}`;
+    if (!dataFiltro) {
+      resumoBonificacoes.textContent = '0 linha(s)';
+      alvoBonificacoes.innerHTML = ui.vazio(
+        'Selecione a data na aba Análise de Preço.');
+      return;
+    }
+    if (bonifCacheData !== dataFiltro && bonifEstado !== 'carregando') {
+      carregarBonificacoesXml(dataFiltro);
+    }
+    const confrontoCarregando = xmlConfrontoEstado === 'carregando'
+      || xmlConfrontoEstado === 'aguardando';
+    if (confrontoCarregando || bonifEstado === 'carregando'
+        || bonifCacheData !== dataFiltro) {
+      resumoBonificacoes.textContent = 'confrontando XML…';
+      alvoBonificacoes.innerHTML = ui.vazio(
+        'Confrontando as notas do dia com o Radar XML para identificar as bonificações (CFOP 5910/6910)…');
+      return;
+    }
+    const daAnalise = linhas.filter((l) =>
+      String(l.data || '').slice(0, 10) === dataFiltro
+      && ['5910', '6910'].includes(String(mapaXml.get(l.id)?.item?.cfop || '').trim()));
+    const lista = [...daAnalise, ...bonifListaSintetica].sort((a, b) =>
+      String(a.loja).localeCompare(String(b.loja))
+      || (Number(a.cod_fornecedor) || 0) - (Number(b.cod_fornecedor) || 0)
+      || (Number(a.numero_nf) || 0) - (Number(b.numero_nf) || 0)
+      || String(a.sku).localeCompare(String(b.sku)));
+    const notas = new Set(lista.map((l) =>
+      `${l.loja_id || l.loja}|${l.numero_nf}|${l.serie_nf}`)).size;
+    resumoBonificacoes.textContent =
+      `${ui.num(lista.length, 0)} linha(s) · ${ui.num(notas, 0)} nota(s) · CFOP 5910/6910`
+      + (xmlConfrontoEstado === 'erro' ? ' · confronto da Análise não carregou' : '')
+      + (bonifEstado === 'erro' ? ` · XML do dia não carregou (${bonifErro})` : '');
+    alvoBonificacoes.innerHTML = lista.length
+      ? tabelaAnaliseHtml(lista, lista)
+      : ui.vazio(`Nenhuma bonificação (CFOP 5910/6910) no dia ${dia}.`);
+    if (lista.length) ligar(alvoBonificacoes);
   }
 
   // Dados do XML da linha p/ a aba "Dados do XML" do formulário:
   // reaproveita o confronto da coluna XML; sem ele (linha nova ou ainda
   // carregando), localiza a nota no Radar XML e confronta na hora.
   async function dadosXmlDaLinha(l) {
-    const pronto = l.id ? mapaXml.get(l.id) : null;
+    const pronto = l.id ? confrontoDe(l) : null;
     if (pronto && (pronto.nota || pronto.texto === 'SEM XML')) return pronto;
     if (!inteiroDe(l.numero_nf)) {
       return { texto: 'SEM XML', nota: null, item: null,
@@ -3653,7 +3949,7 @@ export async function render(raiz, ctx) {
 
   async function gerarNfe(sel) {
     const meuToken = ++nfeToken;
-    const linha = linhas.find((x) => x.id === sel.id);
+    const linha = linhaPorId(sel.id);
     if (!linha) { nfeMensagem('Linha não encontrada.', true); return; }
     nfeHtml = ''; nfeXml = '';
     nfeMensagem(`Localizando o XML da NF ${ui.esc(linha.numero_nf || '')}…`);
@@ -3810,7 +4106,7 @@ export async function render(raiz, ctx) {
   async function gerarDadosGerais(sel) {
     const produtoId = sel.produto;
     const sku = sel.sku;
-    const linha = linhas.find((x) => x.id === sel.id) || {};
+    const linha = linhaPorId(sel.id) || {};
     if (!produtoId || !sku) {
       throw new Error('Produto não vinculado ao cadastro — não é possível gerar os dados gerais.');
     }
@@ -4017,17 +4313,17 @@ export async function render(raiz, ctx) {
     }
   }
 
-  function ligar() {
-    alvo.querySelector('#carregar-mais')?.addEventListener('click', () => {
+  function ligar(container = alvo) {
+    container.querySelector('#carregar-mais')?.addEventListener('click', () => {
       exibidas += PAGINA;
       desenhar(true);
     });
 
-    for (const tr of alvo.querySelectorAll('tbody tr')) {
+    for (const tr of container.querySelectorAll('tbody tr')) {
       tr.style.cursor = 'pointer';
       tr.addEventListener('click', (ev) => {
         if (ev.target.closest('button')) return;
-        for (const outra of alvo.querySelectorAll('tbody tr.linha-selecionada')) {
+        for (const outra of raiz.querySelectorAll('#tabela tbody tr.linha-selecionada, #tabela-bonificacoes tbody tr.linha-selecionada')) {
           outra.classList.remove('linha-selecionada');
           outra.style.outline = '';
         }
@@ -4051,9 +4347,9 @@ export async function render(raiz, ctx) {
     // Botão CP (coluna CFOP): copia a linha separada por TAB,
     // pronta para colar em colunas do Excel:
     // SKU, DESCRIÇÃO, (coluna vazia), CUSTO ATUAL, VENDA, NOVO PREÇO.
-    for (const b of alvo.querySelectorAll('[data-copiar]')) {
+    for (const b of container.querySelectorAll('[data-copiar]')) {
       b.addEventListener('click', async () => {
-        const linha = linhas.find((x) => x.id === b.dataset.copiar);
+        const linha = linhaPorId(b.dataset.copiar);
         if (!linha) return;
         await aguardarCurvaA();
 
@@ -4088,7 +4384,7 @@ export async function render(raiz, ctx) {
       });
     }
 
-    for (const b of alvo.querySelectorAll('[data-marcar]')) {
+    for (const b of container.querySelectorAll('[data-marcar]')) {
       b.addEventListener('click', async () => {
         const linha = linhas.find((x) => x.id === b.dataset.marcar);
         if (!linha) return;
