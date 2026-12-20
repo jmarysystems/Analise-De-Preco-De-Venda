@@ -112,6 +112,28 @@ export function montarDanfeHtml(textoXml, { barra = true, destaqueNItem = '', de
     erroEntradaUsado = true;
     const motivos = Array.isArray(erroEntrada.motivos) ? erroEntrada.motivos : [erroEntrada.motivos].filter(Boolean);
     const obs = !!erroEntrada.titulo;
+    const comp = erroEntrada.comparativo;
+    const campoComparativo = (rotulo, valor) =>
+      `<div class="comparativo-campo"><span>${esc(rotulo)}</span><b>${esc(valor ?? '—')}</b></div>`;
+    const linhaComparativo = (rotulo, classe, campos) => `
+        <div class="comparativo-linha ${classe}">
+          <div class="comparativo-rotulo">${esc(rotulo)}</div>
+          ${campos.map(([nome, valor]) => campoComparativo(nome, valor)).join('')}
+        </div>`;
+    const comparativo = comp ? `<div class="erro-largo comparativo">
+        ${linhaComparativo('Dados do Cadastro', 'cadastro', [
+          ['EMBALAGEM ENTRADA', comp.cadastro?.embalagem],
+          ['QTD NF ENTRADA', comp.cadastro?.quantidade],
+          ['VALOR DA COMPRA', comp.cadastro?.valorCompra],
+          ['VALOR UNITÁRIO', comp.cadastro?.valorUnitario],
+        ])}
+        ${linhaComparativo('Dados do XML', 'xml', [
+          ['UNIDADE', comp.xml?.unidade],
+          ['QUANTIDADE', comp.xml?.quantidade],
+          ['VALOR TOTAL', comp.xml?.valorTotal],
+          ['VALOR UNITÁRIO', comp.xml?.valorUnitario],
+        ])}
+      </div>` : '';
     return `<tr class="erro-entrada${obs ? ' observacao' : ''}"><td colspan="14">
       <div class="erro-titulo">${obs ? esc(erroEntrada.titulo)
         : `ERRO DE ENTRADA${erroEntrada.tipo ? ` — ${esc(erroEntrada.tipo)}` : ''}`} — CONFERÊNCIA COM O XML</div>
@@ -121,6 +143,7 @@ export function montarDanfeHtml(textoXml, { barra = true, destaqueNItem = '', de
         <div><span>Loja</span><b>${esc(erroEntrada.loja || '—')}</b></div>
         <div><span>Entrada no sistema</span><b>${esc(erroEntrada.entrada || '—')}</b></div>
         <div class="erro-largo"><span>Dados do XML</span><b>${esc(erroEntrada.xml || '—')}</b></div>
+        ${comparativo}
         ${erroEntrada.quantidade ? `<div class="erro-largo"><span>Análise da quantidade</span><b>${esc(erroEntrada.quantidade)}</b></div>` : ''}
         ${erroEntrada.custo ? `<div class="erro-largo"><span>Análise do custo</span><b>${esc(erroEntrada.custo)}</b></div>` : ''}
         ${erroEntrada.impostos ? `<div class="erro-largo"><span>Cálculo de impostos</span><b>${esc(erroEntrada.impostos)}</b></div>` : ''}
@@ -199,6 +222,12 @@ tr.erro-entrada.observacao .erro-grade span{color:#166534}
 .erro-grade span{display:block;font-size:6pt;font-weight:700;text-transform:uppercase;color:#7f1d1d}
 .erro-grade b{font-weight:700;word-break:break-word}
 .erro-grade .erro-largo{grid-column:1/-1}
+.comparativo{display:grid;gap:5px;margin:2px 0}
+.comparativo-linha{display:grid;grid-template-columns:112px repeat(4,minmax(0,1fr));gap:8px;align-items:end}
+.comparativo-rotulo{background:#2563eb;color:#fff;border-radius:999px;padding:5px 8px;text-align:center;font-size:7pt;font-weight:700;white-space:nowrap;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.comparativo-campo span{display:block;font-size:6pt;font-weight:700;text-transform:uppercase;color:#333;margin-bottom:2px}
+.comparativo-campo b{display:block;border:1px solid #d6cfae;border-radius:5px;padding:4px 6px;min-height:19px;background:#fff;font-size:8pt;font-weight:400;word-break:break-word}
+.comparativo-linha.cadastro .comparativo-campo b{background:#f5f0dc}
 thead{display:table-header-group}tr{break-inside:avoid}
 .dup{display:inline-flex;gap:10px;border:1px solid #000;padding:2px 6px;margin:2px 4px 2px 0}
 .adic{min-height:70px;font-size:7.5pt;white-space:pre-wrap}

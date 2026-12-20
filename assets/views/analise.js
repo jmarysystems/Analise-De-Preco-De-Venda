@@ -1,11 +1,46 @@
 // Análise de Alteração de Preço de Venda.
 import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261213c';
 import * as ui from '../ui.js?v=20261205i';
-import { montarDanfeHtml } from './danfe.js?v=20261220t';
+import { montarDanfeHtml } from './danfe.js?v=20261220u';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
 });
+
+// Comparativo exibido na caixa de erro/observação do DANFE, no mesmo
+// desenho das abas Dados do Cadastro e Dados do XML. O cadastro não tem
+// valor unitário próprio: ele é o valor da compra ÷ QTD NF ENTRADA.
+function comparativoErroEntrada(linha, item) {
+  const numeroOuNull = (v) => {
+    if (v === null || v === undefined || v === '') return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  };
+  const fmt = (v, minimo = 2, maximo = 2) => {
+    const n = numeroOuNull(v);
+    return n === null ? '—' : n.toLocaleString('pt-BR', {
+      minimumFractionDigits: minimo, maximumFractionDigits: maximo,
+    });
+  };
+  const qtdCadastro = numeroOuNull(linha?.qtd_nf_entrada);
+  const valorCompra = numeroOuNull(linha?.valor_compra);
+  const unitarioCadastro = qtdCadastro && valorCompra !== null
+    ? valorCompra / qtdCadastro : null;
+  return {
+    cadastro: {
+      embalagem: linha?.embal_entrada || '—',
+      quantidade: fmt(qtdCadastro, 0, 3),
+      valorCompra: fmt(valorCompra),
+      valorUnitario: fmt(unitarioCadastro, 2, 4),
+    },
+    xml: {
+      unidade: item?.uCom || '—',
+      quantidade: fmt(item?.qCom, 2, 4),
+      valorTotal: fmt(item?.vProd),
+      valorUnitario: fmt(item?.vUnCom, 2, 4),
+    },
+  };
+}
 
 const numero = (v) => {
   if (v === null || v === undefined || v === '') return null;
@@ -4508,6 +4543,7 @@ export async function render(raiz, ctx) {
                     : confronto.analise?.impostoEntrada
                       ? 'Quantidade e custo conferem; a diferença para o XML é imposto recolhido na entrada somado ao custo (ver análise do custo e cálculo de impostos acima).'
                       : confronto.detalhe || 'Divergência entre a entrada e o XML.'],
+              comparativo: comparativoErroEntrada(linha, it),
               tipo: confronto.analise?.tipo || '',
               quantidade: confronto.analise?.quantidade || '',
               custo: confronto.analise?.custo || '',
