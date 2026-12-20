@@ -2960,15 +2960,15 @@ export async function render(raiz, ctx) {
             <td class="mono">${ui.esc(l.sku || '')}</td>
             <td>${ui.esc(l.descricao || '')}</td>
             <td>${ui.esc(l.embal_entrada || '—')} @ ${l.qtd_nf_entrada === null || l.qtd_nf_entrada === undefined
-              ? '—' : Number(l.qtd_nf_entrada).toLocaleString('pt-BR', { maximumFractionDigits: 3 })}
-              <button type="button" class="marcar" data-copiar="${ui.esc(l.id)}"
-                title="Copiar linha: SKU, descrição, custo atual, VENDA, novo preço">CP</button></td>
+              ? '—' : Number(l.qtd_nf_entrada).toLocaleString('pt-BR', { maximumFractionDigits: 3 })}</td>
             <td>${(() => { const item = mapaXml.get(l.id)?.item;
               return item ? `${ui.esc(item.uCom || '—')} @ ${Number(item.qCom || 0)
                 .toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`
                 : '—'; })()}</td>
             <td>${celulaXml(l)}</td>
-            <td class="mono">${ui.esc(mapaXml.get(l.id)?.item?.cfop || '—')}</td>
+            <td class="mono">${ui.esc(mapaXml.get(l.id)?.item?.cfop || '—')}
+              <button type="button" class="marcar" data-copiar="${ui.esc(l.id)}"
+                title="Copiar linha: SKU, descrição, custo atual, VENDA, novo preço">CP</button></td>
             ${(() => {
               const fmt = (v) => (v === null ? '—' : moeda(v));
               const estilo = np.cor ? ` style="background:${np.cor};color:${np.texto}"` : '';
@@ -3991,7 +3991,7 @@ export async function render(raiz, ctx) {
       });
     }
 
-    // Botão CP (coluna Embal. Entrada): copia a linha separada por TAB,
+    // Botão CP (coluna CFOP): copia a linha separada por TAB,
     // pronta para colar em colunas do Excel:
     // SKU, DESCRIÇÃO, (coluna vazia), CUSTO ATUAL, VENDA, NOVO PREÇO.
     for (const b of alvo.querySelectorAll('[data-copiar]')) {
