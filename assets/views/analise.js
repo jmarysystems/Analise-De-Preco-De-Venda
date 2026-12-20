@@ -2449,12 +2449,15 @@ export async function render(raiz, ctx) {
       return {
         cProd: texto(prod, 'cProd'), cEAN: soDig(texto(prod, 'cEAN')),
         cEANTrib: soDig(texto(prod, 'cEANTrib')), xProd, uCom,
+        ncm: texto(prod, 'NCM'), cfop: texto(prod, 'CFOP'),
+        vUnCom: num(prod, 'vUnCom'), vProd, vDesc: num(prod, 'vDesc'),
         qCom, qTrib, liquido,
         quantidades: [qCom, qTrib, qCom * fator, qTrib * fator].filter((q) => q > 0),
       };
     });
     return {
-      id: row.id, loja_id: row.loja_id, itens,
+      id: row.id, loja_id: row.loja_id, itens, chave,
+      natOp: texto(ide, 'natOp'),
       emitCnpj: soDig(texto(emit, 'CNPJ') || texto(emit, 'CPF'))
         || chave.slice(6, 20),
       emitNome: texto(emit, 'xNome'),
@@ -2469,7 +2472,7 @@ export async function render(raiz, ctx) {
 
   function confrontarLinhaXml(l, nota, fornecedor, eans, codigoFornecedor) {
     if (!nota) {
-      return { texto: 'SEM XML', classe: 'sem',
+      return { texto: 'SEM XML', classe: 'sem', nota: null, item: null,
         detalhe: `NF ${l.numero_nf || '—'}/${l.serie_nf || '—'} não encontrada no Radar XML` };
     }
     const qtd = l.qtd_nf_entrada === null || l.qtd_nf_entrada === undefined
@@ -2505,7 +2508,7 @@ export async function render(raiz, ctx) {
       || null;
     const base = `NF ${nota.nnf}/${nota.serie} · ${nota.emitNome}`;
     if (!escolhido) {
-      return { texto: 'ERRO DE ENTRADA', classe: 'erro',
+      return { texto: 'ERRO DE ENTRADA', classe: 'erro', nota, item: null,
         detalhe: `${base} · item do SKU ${l.sku} não encontrado no XML `
           + `(${nota.itens.length} item(ns) na nota)` };
     }
@@ -2525,8 +2528,8 @@ export async function render(raiz, ctx) {
       + `${valor === null ? '—' : moeda(valor)}, custo ${moeda(custo)}`
       + (transferencia ? ' · transferência entre lojas (custo de reposição)' : '');
     return ok
-      ? { texto: 'XML OK', classe: 'ok', detalhe }
-      : { texto: 'ERRO DE ENTRADA', classe: 'erro', detalhe };
+      ? { texto: 'XML OK', classe: 'ok', detalhe, nota, item: it }
+      : { texto: 'ERRO DE ENTRADA', classe: 'erro', detalhe, nota, item: it };
   }
 
   async function carregarConfrontoXml() {
@@ -3012,6 +3015,58 @@ export async function render(raiz, ctx) {
     ligar();
   }
 
+  // Dados do XML da linha p/ a aba "Dados do XML" do formulário:
+  // reaproveita o confronto da coluna XML; sem ele (linha nova ou ainda
+  // carregando), localiza a nota no Radar XML e confronta na hora.
+  async function dadosXmlDaLinha(l) {
+    const pronto = l.id ? mapaXml.get(l.id) : null;
+    if (pronto && (pronto.nota || pronto.texto === 'SEM XML')) return pronto;
+    if (!inteiroDe(l.numero_nf)) {
+      return { texto: 'SEM XML', nota: null, item: null,
+        detalhe: 'Informe o Nº nota fiscal e a Série NF na aba Dados do Cadastro.' };
+    }
+    const achou = await localizarXml(l);
+    if (achou.naoEncontrado || achou.apenasResumo) {
+      return { texto: 'SEM XML', nota: null, item: null,
+        detalhe: achou.apenasResumo
+          ? `Só o resumo da NF ${achou.nf}/${achou.serie} foi baixado (chave ${achou.chave}).`
+          : `NF ${l.numero_nf}/${l.serie_nf || '—'} não encontrada no Radar XML` };
+    }
+    const { data: doc, error } = await sb.from('xml_baixados')
+      .select('id, loja_id, chave, xml').eq('id', achou.registro.id).single();
+    if (error || !doc?.xml) throw new Error(error?.message || 'XML vazio.');
+    const nota = analisarXmlNota(doc);
+    let fornecedor = null;
+    let produtoId = l.produto_id || null;
+    const eans = new Set();
+    let codigoFornecedor = null;
+    if (String(l.cod_fornecedor || '').trim()) {
+      const { data } = await sb.from('fornecedores')
+        .select('id, codigo_fornecedor, razao_social, cnpj_cpf')
+        .eq('codigo_fornecedor', String(l.cod_fornecedor).trim()).limit(1);
+      fornecedor = data?.[0] || null;
+    }
+    if (!produtoId && l.sku) {
+      const { data } = await sb.from('produtos').select('id, ean')
+        .eq('sku', String(l.sku).trim()).limit(1);
+      produtoId = data?.[0]?.id || null;
+      if (data?.[0]?.ean) eans.add(soDig(data[0].ean));
+    }
+    if (produtoId) {
+      const [eansResp, ppfResp] = await Promise.all([
+        sb.from('produto_eans').select('ean').eq('produto_id', produtoId),
+        fornecedor
+          ? sb.from('produto_por_fornecedor').select('codigo_produto_fornecedor')
+            .eq('produto_id', produtoId).eq('fornecedor_id', fornecedor.id).limit(1)
+          : Promise.resolve({ data: [] }),
+      ]);
+      for (const e of eansResp.data || []) eans.add(soDig(e.ean));
+      codigoFornecedor = ppfResp.data?.[0]?.codigo_produto_fornecedor
+        ? String(ppfResp.data[0].codigo_produto_fornecedor).trim() : null;
+    }
+    return confrontarLinhaXml(l, nota, fornecedor, eans, codigoFornecedor);
+  }
+
   // ---------------------------------------------------------------- formulário
   function abrirFormulario(registro) {
     const editando = !!registro.id;
@@ -3023,6 +3078,13 @@ export async function render(raiz, ctx) {
       titulo: editando ? 'Editar linha' : 'Adicionar linha',
       largura: '980px',
       corpo: `
+        <div class="abas-filtro" role="tablist" style="margin-bottom:14px">
+          <button type="button" class="aba-filtro ativa" data-aba-form="cadastro"
+            role="tab">Dados do Cadastro</button>
+          <button type="button" class="aba-filtro" data-aba-form="xml"
+            role="tab">Dados do XML</button>
+        </div>
+        <div id="form-aba-cadastro">
         <div class="grade grade-3">
           ${campo('Data', 'data', (registro.data || new Date().toISOString()).slice(0, 10), 'date')}
           <label class="campo"><span>Loja</span>
@@ -3048,6 +3110,27 @@ export async function render(raiz, ctx) {
           A <strong>margem praticada</strong> e a <strong>sugestão de preço</strong> são
           calculadas automaticamente.
         </div>
+        </div>
+        <div id="form-aba-xml" class="oculto">
+          <div class="sub" id="xml-form-status" style="margin-bottom:10px">
+            Clique na aba para consultar o XML da nota no Radar XML.</div>
+          <div class="grade grade-3">
+            ${campo('CHAVE DE ACESSO', 'xml_chave', '', 'text', 'readonly')}
+            ${campo('Nº NOTA FISCAL', 'xml_nnf', '', 'text', 'readonly')}
+            ${campo('SÉRIE NOTA FISCAL', 'xml_serie', '', 'text', 'readonly')}
+            ${campo('RAZÃO SOCIAL DO FORNECEDOR', 'xml_emit_nome', '', 'text', 'readonly')}
+            ${campo('CNPJ DO FORNECEDOR', 'xml_emit_cnpj', '', 'text', 'readonly')}
+            ${campo('NATUREZA DA OPERAÇÃO', 'xml_natop', '', 'text', 'readonly')}
+            ${campo('Código Interno do XML Fornecedor', 'xml_cprod', '', 'text', 'readonly')}
+            ${campo('DESCRIÇÃO DO PRODUTO / SERVIÇO', 'xml_xprod', '', 'text', 'readonly')}
+            ${campo('NCM', 'xml_ncm', '', 'text', 'readonly')}
+            ${campo('CFOP', 'xml_cfop', '', 'text', 'readonly')}
+            ${campo('UNIDADE', 'xml_unidade', '', 'text', 'readonly')}
+            ${campo('QUANTIDADE', 'xml_quantidade', '', 'text', 'readonly')}
+            ${campo('VALOR UNITÁRIO', 'xml_vunit', '', 'text', 'readonly')}
+            ${campo('VALOR TOTAL', 'xml_vtotal', '', 'text', 'readonly')}
+          </div>
+        </div>
         <div class="linha-acoes" style="margin-top:12px">
           <button type="button" class="botao-primario" id="salvar">${
             editando ? 'Salvar' : 'Adicionar'}</button>
@@ -3057,6 +3140,82 @@ export async function render(raiz, ctx) {
     });
 
     corpo.querySelector('#cancelar').addEventListener('click', fechar);
+
+    // abas Dados do Cadastro | Dados do XML (somente leitura, do Radar XML)
+    const fmtXmlNum = (v, casas = 4) => (v === null || v === undefined || v === ''
+      ? '' : Number(v).toLocaleString('pt-BR',
+        { minimumFractionDigits: 2, maximumFractionDigits: casas }));
+    const fmtCnpj = (v) => {
+      const d = soDig(v);
+      return d.length === 14
+        ? d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5')
+        : d;
+    };
+    let xmlFormChave = '';
+    async function preencherAbaXml() {
+      const status = corpo.querySelector('#xml-form-status');
+      const valor = (nome) => corpo.querySelector(`[name="${nome}"]`)?.value.trim() || '';
+      const linha = {
+        ...registro,
+        numero_nf: valor('numero_nf') || registro.numero_nf,
+        serie_nf: valor('serie_nf') || registro.serie_nf,
+        cod_fornecedor: valor('cod_fornecedor') || registro.cod_fornecedor,
+        fornecedor: valor('fornecedor') || registro.fornecedor,
+        sku: valor('sku') || registro.sku,
+        descricao: valor('descricao') || registro.descricao,
+        loja: valor('loja') || registro.loja,
+        loja_id: lojas.find((x) => x.nome === (valor('loja') || registro.loja))?.id
+          || registro.loja_id || null,
+      };
+      const chaveBusca = [linha.loja_id, linha.numero_nf, linha.serie_nf,
+        linha.cod_fornecedor, linha.sku].join('|');
+      if (chaveBusca === xmlFormChave) return;
+      xmlFormChave = chaveBusca;
+      status.textContent = 'Consultando o XML da nota no Radar XML…';
+      const por = (nome, v) => {
+        const el = corpo.querySelector(`[name="${nome}"]`);
+        if (el) el.value = v ?? '';
+      };
+      try {
+        const r = await dadosXmlDaLinha(linha);
+        if (chaveBusca !== xmlFormChave) return;
+        const nota = r.nota;
+        const it = r.item;
+        por('xml_chave', nota?.chave || '');
+        por('xml_nnf', nota?.nnf || '');
+        por('xml_serie', nota?.serie || '');
+        por('xml_emit_nome', nota?.emitNome || '');
+        por('xml_emit_cnpj', nota ? fmtCnpj(nota.emitCnpj) : '');
+        por('xml_natop', nota?.natOp || '');
+        por('xml_cprod', it?.cProd || '');
+        por('xml_xprod', it?.xProd || '');
+        por('xml_ncm', it?.ncm || '');
+        por('xml_cfop', it?.cfop || '');
+        por('xml_unidade', it?.uCom || '');
+        por('xml_quantidade', it ? fmtXmlNum(it.qCom) : '');
+        por('xml_vunit', it ? fmtXmlNum(it.vUnCom) : '');
+        por('xml_vtotal', it ? fmtXmlNum(it.vProd, 2) : '');
+        status.innerHTML = `<strong>${ui.esc(r.texto || '')}</strong>`
+          + (r.detalhe ? ` — ${ui.esc(r.detalhe)}` : '');
+      } catch (erro) {
+        xmlFormChave = '';
+        status.innerHTML = `<span style="color:#b3261e">Erro ao consultar o XML: ${
+          ui.esc(erro.message || String(erro))}</span>`;
+      }
+    }
+    for (const b of corpo.querySelectorAll('[data-aba-form]')) {
+      b.addEventListener('click', () => {
+        const aba = b.dataset.abaForm;
+        for (const x of corpo.querySelectorAll('[data-aba-form]')) {
+          x.classList.toggle('ativa', x === b);
+        }
+        corpo.querySelector('#form-aba-cadastro')
+          .classList.toggle('oculto', aba !== 'cadastro');
+        corpo.querySelector('#form-aba-xml')
+          .classList.toggle('oculto', aba !== 'xml');
+        if (aba === 'xml') preencherAbaXml();
+      });
+    }
 
     corpo.querySelector('#salvar').addEventListener('click', async () => {
       const dados = {};
