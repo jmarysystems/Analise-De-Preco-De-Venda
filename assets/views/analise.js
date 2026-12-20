@@ -1,7 +1,7 @@
 // Análise de Alteração de Preço de Venda.
 import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261213c';
 import * as ui from '../ui.js?v=20261205i';
-import { montarDanfeHtml } from './danfe.js?v=20261220p';
+import { montarDanfeHtml } from './danfe.js?v=20261220q';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -636,22 +636,22 @@ export async function render(raiz, ctx) {
       #resumo-dia button.ok{border-color:#bbf7d0;background:#f0fdf4;color:#15803d}
       #resumo-dia button.ok.ativo{background:#15803d;border-color:#15803d;color:#fff}
       #tabela .tabela-relatorio th.col-fixa,#tabela .tabela-relatorio td.col-fixa,
-      #tabela-bonificacoes .tabela-relatorio th.col-fixa,
-      #tabela-bonificacoes .tabela-relatorio td.col-fixa{position:sticky}
+      #tabela-bonificacoes .tabela-relatorio th.col-fixa,#tabela-erros-entradas .tabela-relatorio th.col-fixa,
+      #tabela-bonificacoes .tabela-relatorio td.col-fixa,#tabela-erros-entradas .tabela-relatorio td.col-fixa{position:sticky}
       #tabela .tabela-relatorio td.col-fixa,
-      #tabela-bonificacoes .tabela-relatorio td.col-fixa{z-index:3;background:#fff}
+      #tabela-bonificacoes .tabela-relatorio td.col-fixa,#tabela-erros-entradas .tabela-relatorio td.col-fixa{z-index:3;background:#fff}
       #tabela .tabela-relatorio thead th.col-fixa,
-      #tabela-bonificacoes .tabela-relatorio thead th.col-fixa{z-index:6}
+      #tabela-bonificacoes .tabela-relatorio thead th.col-fixa,#tabela-erros-entradas .tabela-relatorio thead th.col-fixa{z-index:6}
       #tabela .tabela-relatorio tbody tr:hover td.col-fixa,
-      #tabela-bonificacoes .tabela-relatorio tbody tr:hover td.col-fixa{background:#fdf3c4}
+      #tabela-bonificacoes .tabela-relatorio tbody tr:hover td.col-fixa,#tabela-erros-entradas .tabela-relatorio tbody tr:hover td.col-fixa{background:#fdf3c4}
       #tabela .tabela-relatorio tbody tr.linha-marcada td.col-fixa,
-      #tabela-bonificacoes .tabela-relatorio tbody tr.linha-marcada td.col-fixa{background:#b9e6f7}
-      #tabela .col-fixa-1,#tabela-bonificacoes .col-fixa-1{left:0}
-      #tabela .col-fixa-2,#tabela-bonificacoes .col-fixa-2{left:42px;width:42px;min-width:42px;max-width:42px}
-      #tabela .col-fixa-3,#tabela-bonificacoes .col-fixa-3{left:84px;width:72px;min-width:72px;max-width:72px}
-      #tabela .col-fixa-4,#tabela-bonificacoes .col-fixa-4{left:156px;width:220px;min-width:180px;max-width:240px;
+      #tabela-bonificacoes .tabela-relatorio tbody tr.linha-marcada td.col-fixa,#tabela-erros-entradas .tabela-relatorio tbody tr.linha-marcada td.col-fixa{background:#b9e6f7}
+      #tabela .col-fixa-1,#tabela-bonificacoes .col-fixa-1,#tabela-erros-entradas .col-fixa-1{left:0}
+      #tabela .col-fixa-2,#tabela-bonificacoes .col-fixa-2,#tabela-erros-entradas .col-fixa-2{left:42px;width:42px;min-width:42px;max-width:42px}
+      #tabela .col-fixa-3,#tabela-bonificacoes .col-fixa-3,#tabela-erros-entradas .col-fixa-3{left:84px;width:72px;min-width:72px;max-width:72px}
+      #tabela .col-fixa-4,#tabela-bonificacoes .col-fixa-4,#tabela-erros-entradas .col-fixa-4{left:156px;width:220px;min-width:180px;max-width:240px;
         box-shadow:4px 0 5px -4px rgba(15,23,42,.45)}
-      #tabela tbody tr:focus,#tabela-bonificacoes tbody tr:focus{outline:2px solid #2563eb;outline-offset:-2px}
+      #tabela tbody tr:focus,#tabela-bonificacoes tbody tr:focus,#tabela-erros-entradas tbody tr:focus{outline:2px solid #2563eb;outline-offset:-2px}
     </style>
     <div class="abas-filtro" role="tablist" style="margin-bottom:16px">
       <button type="button" class="aba-filtro ativa" data-aba-principal="analise"
@@ -662,6 +662,8 @@ export async function render(raiz, ctx) {
         role="tab" aria-selected="false">Nfe</button>
       <button type="button" class="aba-filtro" data-aba-principal="bonificacoes"
         role="tab" aria-selected="false">Bonificações</button>
+      <button type="button" class="aba-filtro" data-aba-principal="erros-entradas"
+        role="tab" aria-selected="false">Erros de Entradas</button>
       <button type="button" class="aba-filtro" data-aba-principal="categorias"
         role="tab" aria-selected="false">Categorias</button>
       <button type="button" class="aba-filtro" data-aba-principal="vendas"
@@ -850,6 +852,22 @@ export async function render(raiz, ctx) {
       </div>
     </div>
 
+    <div id="painel-erros-entradas" class="oculto">
+      <div class="cartao">
+        <div class="cartao-topo">
+          <h2 id="erros-entradas-titulo">Análise de erros de entradas do dia</h2>
+          <div class="linha-acoes">
+            ${podeEditar ? '<button type="button" class="botao-pequeno" data-acao-selecionada="editar" hidden>Editar</button>' : ''}
+            ${podeEditar && podeExcluir ? '<button type="button" class="botao-pequeno botao-perigo" data-acao-selecionada="excluir" hidden>Excluir</button>' : ''}
+            <span class="sub" id="erros-entradas-resumo"></span>
+            <button type="button" class="botao-pequeno" id="copiar-erros-entradas"
+              title="Copia os erros de entradas exibidos no formato do CP, uma por linha">CP filtradas</button>
+          </div>
+        </div>
+        <div id="tabela-erros-entradas"></div>
+      </div>
+    </div>
+
     <div id="painel-categorias" class="oculto">
       <div class="cartao" style="margin-bottom:16px">
         <div class="grade grade-3" style="max-width:1200px">
@@ -974,6 +992,9 @@ export async function render(raiz, ctx) {
   const alvoBonificacoes = raiz.querySelector('#tabela-bonificacoes');
   const tituloBonificacoes = raiz.querySelector('#bonificacoes-titulo');
   const resumoBonificacoes = raiz.querySelector('#bonificacoes-resumo');
+  const alvoErrosEntradas = raiz.querySelector('#tabela-erros-entradas');
+  const tituloErrosEntradas = raiz.querySelector('#erros-entradas-titulo');
+  const resumoErrosEntradas = raiz.querySelector('#erros-entradas-resumo');
   function atualizarBotoesSelecionada() {
     const mostrar = !!linhaClicadaId && linhas.some((x) => x.id === linhaClicadaId);
     for (const b of raiz.querySelectorAll('[data-acao-selecionada]')) {
@@ -1025,6 +1046,7 @@ export async function render(raiz, ctx) {
   const painelRegras = raiz.querySelector('#painel-regras');
   const painelNfe = raiz.querySelector('#painel-nfe');
   const painelBonificacoes = raiz.querySelector('#painel-bonificacoes');
+  const painelErrosEntradas = raiz.querySelector('#painel-erros-entradas');
   const painelCategorias = raiz.querySelector('#painel-categorias');
   const painelVendas = raiz.querySelector('#painel-vendas');
   const painelHistorico = raiz.querySelector('#painel-historico');
@@ -1063,6 +1085,7 @@ export async function render(raiz, ctx) {
     painelRegras.classList.toggle('oculto', aba !== 'regras');
     painelNfe.classList.toggle('oculto', aba !== 'nfe');
     painelBonificacoes.classList.toggle('oculto', aba !== 'bonificacoes');
+    painelErrosEntradas.classList.toggle('oculto', aba !== 'erros-entradas');
     painelCategorias.classList.toggle('oculto', aba !== 'categorias');
     painelVendas.classList.toggle('oculto', aba !== 'vendas');
     painelHistorico.classList.toggle('oculto', aba !== 'historico');
@@ -1073,6 +1096,7 @@ export async function render(raiz, ctx) {
     if (aba === 'compra-venda') gerarDadosGeraisSePendente();
     if (aba === 'nfe') ajustarAlturaFrame(raiz.querySelector('#nfe-frame'), '.folha');
     if (aba === 'bonificacoes') desenharBonificacoes();
+    if (aba === 'erros-entradas') desenharErrosEntradas();
     if (aba === 'web') carregarWebSePendente();
     if (aba === 'ccg') carregarCcgSePendente();
     // A seta só faz sentido na aba Análise de Preço (onde ficam os filtros).
@@ -2537,6 +2561,7 @@ export async function render(raiz, ctx) {
   let bonifListaSintetica = [];
   let bonifErro = '';
   let ultimaListaBonificacoes = [];
+  let ultimaListaErrosEntradas = [];
   const confrontoDe = (l) => mapaXml.get(l.id) || bonifConfronto.get(l.id);
   const linhaPorId = (id) => linhas.find((x) => x.id === id) || bonifSinteticas.get(id);
 
@@ -3267,6 +3292,7 @@ export async function render(raiz, ctx) {
     if (!lista.length) {
       alvo.innerHTML = ui.vazio('Nenhum registro. Use "Adicionar linha" ou "Importar lista".');
       desenharBonificacoes();
+      desenharErrosEntradas();
       return;
     }
 
@@ -3451,6 +3477,7 @@ export async function render(raiz, ctx) {
         bonifListaSintetica = [];
         bonifEstado = 'pronto';
         desenharBonificacoes();
+      desenharErrosEntradas();
         return;
       }
 
@@ -3658,6 +3685,49 @@ export async function render(raiz, ctx) {
       ? tabelaAnaliseHtml(lista, lista)
       : ui.vazio(`Nenhuma bonificação (CFOP 5910/6910) no dia ${dia}.`);
     if (lista.length) ligar(alvoBonificacoes);
+  }
+
+  // Aba Erros de Entradas: mesma tabela e mesma data selecionada da aba
+  // Bonificações, mostrando só as linhas do dia cujo confronto com o XML
+  // resultou em ERRO DE ENTRADA (quantidade e/ou custo divergentes).
+  function desenharErrosEntradas() {
+    const dia = dataFiltro ? dataFiltro.split('-').reverse().join('/') : '';
+    tituloErrosEntradas.textContent =
+      `Análise de erros de entradas do dia${dia ? ` ${dia}` : ''}`;
+    if (!dataFiltro) {
+      ultimaListaErrosEntradas = [];
+      resumoErrosEntradas.textContent = '0 linha(s)';
+      alvoErrosEntradas.innerHTML = ui.vazio(
+        'Selecione a data na aba Análise de Preço.');
+      return;
+    }
+    if (xmlConfrontoEstado === 'carregando' || xmlConfrontoEstado === 'aguardando') {
+      ultimaListaErrosEntradas = [];
+      resumoErrosEntradas.textContent = 'confrontando XML…';
+      alvoErrosEntradas.innerHTML = ui.vazio(
+        'Confrontando as notas do dia com o Radar XML para identificar os erros de entradas…');
+      return;
+    }
+    const lista = linhas.filter((l) =>
+      String(l.data || '').slice(0, 10) === dataFiltro
+      && mapaXml.get(l.id)?.texto === 'ERRO DE ENTRADA')
+      .sort((a, b) =>
+        String(a.loja).localeCompare(String(b.loja))
+        || (Number(a.cod_fornecedor) || 0) - (Number(b.cod_fornecedor) || 0)
+        || (Number(a.numero_nf) || 0) - (Number(b.numero_nf) || 0)
+        || String(a.sku).localeCompare(String(b.sku)));
+    ultimaListaErrosEntradas = lista;
+    const notas = new Set(lista.map((l) =>
+      `${l.loja_id || l.loja}|${l.numero_nf}|${l.serie_nf}`)).size;
+    resumoErrosEntradas.textContent =
+      `${ui.num(lista.length, 0)} linha(s) · ${ui.num(notas, 0)} nota(s) · ERRO DE ENTRADA`
+      + (xmlConfrontoEstado === 'erro' ? ' · confronto da Análise não carregou' : '');
+    alvoErrosEntradas.innerHTML = lista.length
+      ? tabelaAnaliseHtml(lista, lista)
+      : ui.vazio(xmlConfrontoEstado === 'erro'
+        ? 'O confronto com o XML não carregou; não foi possível identificar os erros de entradas do dia.'
+        : `Nenhum erro de entrada no dia ${dia}.`);
+    if (lista.length) ligar(alvoErrosEntradas);
   }
 
   // Dados do XML da linha p/ a aba "Dados do XML" do formulário:
@@ -4634,7 +4704,7 @@ export async function render(raiz, ctx) {
 
   function selecionarLinha(tr, { focar = false } = {}) {
     if (!tr) return;
-    for (const outra of raiz.querySelectorAll('#tabela tbody tr.linha-selecionada, #tabela-bonificacoes tbody tr.linha-selecionada')) {
+    for (const outra of raiz.querySelectorAll('#tabela tbody tr.linha-selecionada, #tabela-bonificacoes tbody tr.linha-selecionada, #tabela-erros-entradas tbody tr.linha-selecionada')) {
       outra.classList.remove('linha-selecionada');
       outra.style.outline = '';
     }
@@ -4684,6 +4754,7 @@ export async function render(raiz, ctx) {
   }
   alvo.addEventListener('keydown', (ev) => navegarLinhas(ev, alvo));
   alvoBonificacoes.addEventListener('keydown', (ev) => navegarLinhas(ev, alvoBonificacoes));
+  alvoErrosEntradas.addEventListener('keydown', (ev) => navegarLinhas(ev, alvoErrosEntradas));
 
   function textoCp(linha) {
     const np = calcularNovoPreco(linha, Number(linha.custo_anterior) || 0,
@@ -4731,6 +4802,8 @@ export async function render(raiz, ctx) {
     () => copiarLinhasCp(filtradas()));
   raiz.querySelector('#copiar-bonificacoes')?.addEventListener('click',
     () => copiarLinhasCp(ultimaListaBonificacoes));
+  raiz.querySelector('#copiar-erros-entradas')?.addEventListener('click',
+    () => copiarLinhasCp(ultimaListaErrosEntradas));
 
   function ligar(container = alvo) {
     container.querySelector('#carregar-mais')?.addEventListener('click', () => {
