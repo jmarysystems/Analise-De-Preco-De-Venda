@@ -1,0 +1,156 @@
+// Testes das 9 regras do NOVO PREÇO e do confronto XML (casos reais
+// colorífico 10136 e cesta UC 75754). Extrai as funções puras do
+// analise.js publicado, sem importar o módulo (que depende do navegador).
+// Rodar: node tests/analise-regras.test.mjs
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+const fonte = readFileSync(new URL('../assets/views/analise.js', import.meta.url), 'utf8');
+const trecho = (inicio, fim) => {
+  const a = fonte.indexOf(inicio);
+  const b = fonte.indexOf(fim, a);
+  assert.ok(a >= 0 && b > a, `trecho não encontrado: ${inicio}`);
+  return fonte.slice(a, b);
+};
+const codigo = [
+  trecho('const moeda =', 'const numero ='),
+  trecho('function arredondar99(', 'const dataBR ='),
+  trecho('const soDig =', 'const lojaIdDe ='),
+  trecho('const tokensDe =', 'async function carregarConfrontoXml()'),
+  '({ arredondar99, calcularNovoPreco, confrontarLinhaXml, fatorEmbalagemXml })',
+].join('\n');
+const { arredondar99, calcularNovoPreco, confrontarLinhaXml, fatorEmbalagemXml } =
+  vm.runInNewContext(codigo);
+
+const linha = (extra = {}) => ({
+  cod_fornecedor: '999', preco_online: 0, margem_praticada: 0,
+  margem_lucro: 0, ...extra,
+});
+
+// Arredondamento ,49/,59/,99 + exceção não-Curva A ,55–,98 → ,99
+assert.equal(arredondar99(10.20), 10.49);
+assert.equal(arredondar99(10.52), 10.59);
+assert.equal(arredondar99(10.70), 10.99);
+assert.equal(arredondar99(10.57, false), 10.99);
+assert.equal(arredondar99(10.57, true), 10.59);
+
+// Regra 01 NORSA tabelado, com diagnóstico de custo acima do tabelado
+let r = calcularNovoPreco(linha({ cod_fornecedor: '14' }), 0, 12,
+  { tabelado: { valor_venda: 15.35, valor_custo: 10 } });
+assert.deepEqual([r.regra, r.novo, r.diagnostico], [1, 15.35, 'CUSTO > TABELADO']);
+// Regra 02/03 PERFUMARIA Curva A / fora
+r = calcularNovoPreco(linha(), 0, 10, { categoria: 'PERFUMARIA', curvaA: true });
+assert.deepEqual([r.regra, r.sugestao], [2, 14]);
+r = calcularNovoPreco(linha(), 0, 10, { categoria: 'PERFUMARIA', curvaA: false });
+assert.deepEqual([r.regra, r.sugestao], [3, 15]);
+// Regra 04 IOG +40%, 05 leite pasteurizado +20%
+r = calcularNovoPreco(linha(), 0, 10, { familia: 'IOGURTE' });
+assert.deepEqual([r.regra, r.sugestao], [4, 14]);
+r = calcularNovoPreco(linha(), 0, 10, { familia: 'LEITE PASTEURIZADO' });
+assert.deepEqual([r.regra, r.sugestao], [5, 12]);
+// Regras 06/07/08 margem praticada → alvo → 45%
+r = calcularNovoPreco(linha({ margem_praticada: 30 }), 0, 10, { categoria: 'HORTIFRUTI' });
+assert.deepEqual([r.regra, r.sugestao], [6, 13]);
+r = calcularNovoPreco(linha({ margem_lucro: 25 }), 0, 10, { categoria: 'CEREAIS' });
+assert.deepEqual([r.regra, r.sugestao], [7, 12.5]);
+r = calcularNovoPreco(linha({ cod_fornecedor: '385' }), 0, 10, {});
+assert.deepEqual([r.regra, r.sugestao], [8, 14.5]);
+// Regra 09 margem alvo → praticada → 45%; igual ao on-line vira 0,00
+r = calcularNovoPreco(linha({ margem_lucro: 50, preco_online: 15.49 }), 0, 10, {});
+assert.deepEqual([r.regra, r.novo], [9, 0]);
+// Sem custo atual: sem regra
+r = calcularNovoPreco(linha(), 0, 0, {});
+assert.deepEqual([r.regra, r.novo], [null, null]);
+
+// Confronto XML: colorífico 10136 (ICMS ST pago na entrada, +4,41%)
+const itemBase = {
+  cProd: '000000000012017251', cEAN: '', cEANTrib: '', xProd: 'COLORIFICO DONA CLARA COM SAL 10X10X100G',
+  uCom: 'PAC', uTrib: 'UN', qCom: 50, qTrib: 500, fator: 10, cfop: '5102', cst: '000',
+  vProd: 468.50, liquido: 468.50, quantidades: [50, 500],
+  vDesc: 0, vICMSDeson: 0, vICMSST: 0, vFCPST: 0, vIPI: 0, vIPIDevol: 0,
+  vII: 0, vFrete: 0, vSeg: 0, vOutro: 0, vICMS: 93.70, pICMS: 20,
+  vBCSTRet: 0, vICMSSTRet: 0, vPIS: 0, pPIS: 0, vCOFINS: 0, pCOFINS: 0, infAdProd: '',
+};
+const nota = (itens, extra = {}) => ({
+  nnf: '3742091', serie: '4', emitNome: 'TRES CORACOES', emitCnpj: '63310411000101',
+  emitUF: 'CE', destUF: 'CE', itens, totais: null, ...extra,
+});
+let c = confrontarLinhaXml(
+  { sku: '10136', descricao: 'COLORIFICO C/SAL DONA CLARA 100G', numero_nf: '3742091',
+    serie_nf: '4', embal_entrada: 'KG', qtd_nf_entrada: 500, valor_compra: 489.15,
+    custo_atual: 0.98 },
+  nota([itemBase]), null, new Set(), '000000000012017251');
+assert.equal(c.texto, 'XML OK');
+assert.match(c.analise.quantidade, /^CONFERE/);
+
+// Cesta UC 75754: gross-up 29,25% exato (504,30 ÷ 0,7075 = 712,79)
+c = confrontarLinhaXml(
+  { sku: '75754', descricao: 'UC CESTA PLAST AMAPA VERM', numero_nf: '4984682',
+    serie_nf: '0', embal_entrada: 'UN', qtd_nf_entrada: 15, valor_compra: 712.79,
+    custo_atual: 47.52 },
+  nota([{ ...itemBase, cProd: '2600452', xProd: 'CESTA PLAST.AMAPA VERM. P/SUP.',
+    uCom: 'CD', uTrib: 'CD', qCom: 15, qTrib: 15, fator: 1, cfop: '5405', cst: '060',
+    vProd: 504.30, liquido: 504.30, quantidades: [15], vICMS: 0, pICMS: 0,
+    vBCSTRet: 430.17, vICMSSTRet: 35.73 }],
+    { nnf: '4984682', serie: '0', emitNome: 'MARTINS', emitCnpj: '43214055003637' }),
+  null, new Set(), '2600452');
+assert.equal(c.texto, 'XML OK');
+assert.match(c.analise.quantidade, /^CONFERE/);
+
+// Mesmo acréscimo sem UC e acima de 10%: continua ERRO DE ENTRADA
+c = confrontarLinhaXml(
+  { sku: '75754', descricao: 'CESTA PLAST AMAPA VERM', numero_nf: '4984682',
+    serie_nf: '0', embal_entrada: 'UN', qtd_nf_entrada: 15, valor_compra: 712.79,
+    custo_atual: 47.52 },
+  nota([{ ...itemBase, cProd: '2600452', xProd: 'CESTA PLAST.AMAPA VERM. P/SUP.',
+    uCom: 'CD', uTrib: 'CD', qCom: 15, qTrib: 15, fator: 1, cfop: '5405',
+    vProd: 504.30, liquido: 504.30, quantidades: [15] }],
+    { nnf: '4984682', serie: '0', emitNome: 'MARTINS', emitCnpj: '43214055003637' }),
+  null, new Set(), '2600452');
+assert.equal(c.texto, 'ERRO DE ENTRADA');
+
+// Fator de embalagem da descrição do XML (Pole NF 5621702)
+assert.deepEqual(Object.values(fatorEmbalagemXml('CX', 'Lanche Gostosinha Cx20kg')),
+  [20, null]);
+assert.deepEqual(Object.values(fatorEmbalagemXml('CX', 'FF Coxinha Asa Temp Resf Cx15kg')),
+  [15, null]);
+assert.deepEqual(Object.values(fatorEmbalagemXml('CX', 'Ling Calabresa 360g Gostosinha 56x360g')),
+  [56, 20.16]);
+assert.deepEqual(Object.values(fatorEmbalagemXml('CX20', 'PRODUTO')), [20, null]);
+assert.deepEqual(Object.values(fatorEmbalagemXml('UN', 'PRODUTO 500G')), [1, null]);
+
+// Pole NF 5621702/1, SKU 100246: XML 1 CX "Cx20kg" (qTrib 1 KG) =
+// entrada 20 KG; líquido R$ 124,00, entrada R$ 126,10 (+1,69%,
+// imposto de entrada) — não é erro de quantidade nem de custo
+const itemPole = { ...itemBase, cProd: '000000000000300530',
+  xProd: 'Lanche Gostosinha Cx20kg', uCom: 'CX', uTrib: 'KG',
+  qCom: 1, qTrib: 1, fator: 20, cfop: '5101', cst: '020',
+  vProd: 124, liquido: 124, quantidades: [1, 20],
+  vICMS: 8.68, pICMS: 20, vPIS: 2.05, pPIS: 1.65, vCOFINS: 9.42, pCOFINS: 7.60 };
+c = confrontarLinhaXml(
+  { sku: '100246', descricao: 'LANCHE GOSTOSINHA BOVINO KG', numero_nf: '5621702',
+    serie_nf: '1', embal_entrada: 'KG', qtd_nf_entrada: 20, valor_compra: 126.10,
+    custo_atual: 6.31 },
+  nota([itemPole], { nnf: '5621702', serie: '1', emitNome: 'POLE ALIMENTOS LTDA',
+    emitCnpj: '03282301000143' }),
+  null, new Set(), '000000000000300530');
+assert.equal(c.texto, 'XML OK');
+assert.match(c.analise.quantidade, /^CONFERE/);
+assert.match(c.analise.quantidade, /1,00 × 20,00 = 20,00/);
+
+// Mesma nota com quantidade realmente errada: continua ERRO
+c = confrontarLinhaXml(
+  { sku: '100246', descricao: 'LANCHE GOSTOSINHA BOVINO KG', numero_nf: '5621702',
+    serie_nf: '1', embal_entrada: 'KG', qtd_nf_entrada: 25, valor_compra: 126.10,
+    custo_atual: 5.04 },
+  nota([itemPole], { nnf: '5621702', serie: '1', emitNome: 'POLE ALIMENTOS LTDA',
+    emitCnpj: '03282301000143' }),
+  null, new Set(), '000000000000300530');
+assert.equal(c.texto, 'ERRO DE ENTRADA');
+
+// Sem nota: SEM XML
+c = confrontarLinhaXml({ sku: '1', numero_nf: '9', serie_nf: '1' }, null, null, new Set(), '');
+assert.equal(c.texto, 'SEM XML');
+
+console.log('OK: 9 regras, arredondamento e confronto XML (10136/75754/100246).');
