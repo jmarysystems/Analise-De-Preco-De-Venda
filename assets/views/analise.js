@@ -377,6 +377,218 @@ const REGRAS_OBSERVACOES = `
       mostram "—" (não é possível calcular) e nenhuma regra é aplicada.</li>
   </ul>`;
 
+/**
+ * HTML autônomo e profissional da aba "Dados Gerais": análise de alteração
+ * de preço da linha clicada + resumo do produto (KPIs, estoque por loja,
+ * oportunidades, compra x venda por mês, últimas notas de entrada).
+ */
+function montarHtmlDadosGerais(d) {
+  const e = ui.esc;
+  const num = (v) => Number(v) || 0;
+  const nu = (v, c = 0) => num(v).toLocaleString('pt-BR',
+    { minimumFractionDigits: c, maximumFractionDigits: c });
+  const m = (v) => (v === null || v === undefined || v === '' ? '—' : moeda(v));
+  const p = (v) => (v === null || v === undefined || v === '' ? '—' : `${nu(v, 2)}%`);
+  const cob = (c) => (c == null ? 'sem giro' : c > 999 ? '>999 d' : `${nu(c)} d`);
+  const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+  const L = d.linha;
+  const CORES = ['#2563eb', '#7c3aed', '#0891b2', '#d97706'];
+
+  const campo = (rotulo, valor, extra = '') => `<div class="campo ${extra}">
+    <span>${rotulo}</span><b>${valor}</b></div>`;
+  const kpi = (rotulo, valor, sub, hl) => `<div class="kpi ${hl ? 'hl' : ''}">
+    <div class="kpi-r">${rotulo}</div><div class="kpi-v">${valor}</div>
+    <div class="kpi-s">${sub}</div></div>`;
+
+  // rosca
+  let off = 0;
+  const segs = d.porLoja.map((l, i) => {
+    const pc = d.totalValor > 0 ? l.valorEstoque / d.totalValor * 100 : 0;
+    const s = pc > 0 ? `<circle cx="21" cy="21" r="15.915" fill="none" stroke="${CORES[i % 4]}"
+      stroke-width="6" stroke-dasharray="${Math.max(pc - 0.4, 0.1)} ${100 - pc + 0.4}"
+      stroke-dashoffset="${25 - off}"><title>${e(l.nome)}: ${nu(pc, 1)}%</title></circle>` : '';
+    off += pc;
+    return s;
+  }).join('');
+
+  // gráfico de barras (qtd compra x venda, cronológico)
+  const cron = [...d.janela].reverse();
+  const qC = cron.map((j) => d.compraQtd.get(`${j.ano}-${j.mes}`) || 0);
+  const qV = cron.map((j) => d.vendaQtd.get(`${j.ano}-${j.mes}`) || 0);
+  const mx = Math.max(1, ...qC, ...qV);
+  const W = 960; const H = 230; const base = 190; const alt = 160; const larg = W / cron.length;
+  const barras = cron.map((j, i) => {
+    const hc = qC[i] / mx * alt; const hv = qV[i] / mx * alt; const x = i * larg;
+    return `<rect x="${x + larg * 0.14}" y="${base - hc}" width="${larg * 0.34}" height="${hc}" rx="3" fill="#2563eb"><title>Compra ${MESES[j.mes - 1]}/${j.ano}: ${nu(qC[i], 3)}</title></rect>
+      <rect x="${x + larg * 0.52}" y="${base - hv}" width="${larg * 0.34}" height="${hv}" rx="3" fill="#7c3aed"><title>Venda ${MESES[j.mes - 1]}/${j.ano}: ${nu(qV[i], 3)}</title></rect>
+      <text x="${x + larg / 2}" y="${base + 18}" text-anchor="middle" font-size="12" fill="#64748b">${MESES[j.mes - 1]}/${String(j.ano).slice(2)}</text>`;
+  }).join('');
+
+  const linhaSerie = (rotulo, mapa, fmt) => {
+    const v = d.janela.map((j) => mapa.get(`${j.ano}-${j.mes}`) || 0);
+    const t = v.reduce((s, x) => s + x, 0);
+    return `<tr><td class="rot">${rotulo}</td>${v.map((x) => `<td class="n ${x ? '' : 'z'}">${fmt(x)}</td>`).join('')}
+      <td class="n"><b>${fmt(t)}</b></td><td class="n"><b>${fmt(t / v.length)}</b></td></tr>`;
+  };
+  const fq = (v) => nu(v, 3); const fv = (v) => nu(v, 2);
+
+  const diagCls = d.diag.nivel;
+  const dif = L.custo_anterior == null || L.custo_atual == null ? null
+    : num(L.custo_atual) - num(L.custo_anterior);
+
+  return `<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dados Gerais — ${e(d.produto.sku)} ${e(d.produto.descricao)}</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f1f5f9;color:#0f172a;font:14px/1.45 'Segoe UI',system-ui,-apple-system,Arial,sans-serif}
+.pag{max-width:1280px;margin:0 auto;padding:24px}
+.topo{background:linear-gradient(135deg,#0f2447,#1d4ed8 60%,#7c3aed);color:#fff;border-radius:18px;padding:24px 28px;margin-bottom:18px}
+.topo small{opacity:.75;letter-spacing:.08em;text-transform:uppercase;font-size:11px}
+.topo h1{margin:6px 0 10px;font-size:24px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{background:rgba(255,255,255,.16);border-radius:999px;padding:4px 12px;font-size:12px}
+.cartao{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:18px 20px;margin-bottom:16px;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+.cartao h2{margin:0 0 14px;font-size:16px;display:flex;align-items:center;gap:8px}
+.cartao h2:before{content:"";width:4px;height:16px;border-radius:2px;background:linear-gradient(#2563eb,#7c3aed)}
+.grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px}
+.campo{background:#f8fafc;border:1px solid #e8edf5;border-radius:12px;padding:10px 12px}
+.campo span{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:#64748b}
+.campo b{font-size:16px}
+.campo.larga{grid-column:span 2}
+.campo.dest{background:#ecfdf3;border-color:#bbf7d0}
+.badge{display:inline-block;border-radius:999px;padding:3px 12px;font-size:13px;font-weight:700}
+.badge.ok{background:#dcfce7;color:#166534}.badge.alerta{background:#fef3c7;color:#92400e}.badge.ruim{background:#dc2626;color:#fff}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}
+.kpi{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:14px 16px}
+.kpi.hl{background:linear-gradient(135deg,#2563eb,#7c3aed);color:#fff;border:0}
+.kpi-r{font-size:11px;text-transform:uppercase;letter-spacing:.04em;opacity:.75}
+.kpi-v{font-size:24px;font-weight:800;margin:4px 0}.kpi-s{font-size:12px;opacity:.75}
+.dois{display:grid;grid-template-columns:minmax(280px,1fr) 2.2fr;gap:16px}
+.dois>*{min-width:0}
+.leg{display:grid;gap:8px;font-size:13px;flex:1;min-width:160px}
+.leg div{display:flex;gap:8px;align-items:center}.leg i{width:12px;height:12px;border-radius:3px;display:inline-block}.leg b{margin-left:auto}
+.rolagem{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th{background:#0f2447;color:#fff;text-align:left;padding:8px 10px;font-size:11px;text-transform:uppercase;letter-spacing:.03em;white-space:nowrap}
+td{padding:8px 10px;border-bottom:1px solid #e8edf5;white-space:nowrap}
+.n{text-align:right;font-variant-numeric:tabular-nums}th.n{text-align:right}
+td.z{color:#cbd5e1}td.rot{font-weight:600}
+tfoot td{background:#e8edf5;font-weight:700}
+tbody tr:nth-child(even) td{background:#f8fafc}
+.sel{color:#2563eb;font-weight:600}
+ul.op{margin:0;padding-left:20px;line-height:1.8}
+.nota{font-size:12px;color:#64748b;margin-top:8px}
+.rodape{text-align:center;color:#94a3b8;font-size:12px;margin:18px 0 4px}
+@media(max-width:760px){.dois{grid-template-columns:1fr}.campo.larga{grid-column:span 1}}
+@media print{body{background:#fff}.pag{padding:0}.cartao,.kpi{box-shadow:none;break-inside:avoid}
+.topo,.kpi.hl,th,.campo.dest{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+</style></head><body><div class="pag">
+
+<div class="topo"><small>Análise de Preço de Venda · Dados Gerais</small>
+  <h1>${e(d.produto.sku)} — ${e(d.produto.descricao)}</h1>
+  <div class="chips">
+    ${d.produto.unidade ? `<span class="chip">${e(d.produto.unidade)}</span>` : ''}
+    ${d.produto.ean ? `<span class="chip">EAN ${e(d.produto.ean)}</span>` : ''}
+    ${d.produto.categoria ? `<span class="chip">${e(d.produto.categoria)}${d.produto.subcategoria ? ` › ${e(d.produto.subcategoria)}` : ''}${d.produto.familia ? ` › ${e(d.produto.familia)}` : ''}</span>` : ''}
+    ${d.produto.marca ? `<span class="chip">Marca ${e(d.produto.marca)}</span>` : ''}
+    <span class="chip">${e(L.loja || '—')}</span>
+  </div></div>
+
+<div class="cartao"><h2>Análise de alteração de preço</h2>
+  <div class="grade">
+    ${campo('Regra', d.np.regra == null ? '—' : String(d.np.regra).padStart(2, '0'))}
+    ${campo('Loja', e(L.loja || '—'))}
+    ${campo('Embal. entrada', e(L.embal_entrada || '—'))}
+    ${campo('Qtd NF entrada', L.qtd_nf_entrada == null ? '—' : nu(L.qtd_nf_entrada, 3))}
+    ${campo('Novo preço', m(d.np.novo), 'dest')}
+    ${campo('Sugestão diferença', m(d.np.sugestao), 'dest')}
+    ${campo('Custo gerencial', m(L.custo_gerencial))}
+    ${campo('Custo anterior', m(L.custo_anterior))}
+    ${campo('Custo atual', m(L.custo_atual))}
+    ${campo('Diferença at-ant.', dif == null ? '—' : `${dif > 0 ? '+' : dif < 0 ? '−' : ''}${moeda(Math.abs(dif))}`)}
+    ${campo('Variação (%)', d.variacaoPct == null ? '—' : `${d.variacaoPct > 0 ? '+' : ''}${nu(d.variacaoPct, 2)}%`)}
+    ${campo('Margem alvo', p(L.margem_lucro))}
+    ${campo('Margem praticada', p(L.margem_praticada))}
+    ${campo('Sugestão de preço', m(L.sugestao_preco))}
+    ${campo('Preço on-line', m(L.preco_online))}
+    ${campo('P. on-line − cust. ant.', d.difOnAnt == null ? '—' : moeda(d.difOnAnt))}
+    ${campo('Diagnóstico', `<span class="badge ${diagCls}">${e(d.diag.texto)}</span>`)}
+    ${campo('Nº NF / Série', `${e(L.numero_nf || '—')} / ${e(L.serie_nf || '—')}`)}
+    ${campo('Cód. fornecedor', e(L.cod_fornecedor || '—'))}
+    ${campo('Fornecedor', e(L.fornecedor || '—'), 'larga')}
+  </div></div>
+
+<div class="kpis">
+  ${kpi('Estoque total', `${nu(d.totalEstoque, 3)} un`, 'somando as 4 lojas', false)}
+  ${kpi('Valor em estoque (custo)', moeda(d.totalValor), 'estoque x custo por loja', true)}
+  ${kpi('Preço de venda', moeda(d.clicada?.preco), e(d.clicada?.nome || ''), false)}
+  ${kpi('Custo', moeda(d.clicada?.custo), d.clicada?.margem != null ? `margem ${nu(d.clicada.margem, 2)}%` : 'sem margem', false)}
+  ${kpi('Cobertura', cob(d.clicada?.cobertura), e(d.clicada?.nome || ''), false)}
+  ${kpi('Venda média/dia', nu(d.mediaTotal, 3), 'set–nov/2026, 4 lojas', false)}
+</div>
+
+<div class="dois">
+  <div class="cartao"><h2>Estoque a custo por loja</h2>
+    <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">
+      <svg width="180" height="180" viewBox="0 0 42 42" role="img">
+        <circle cx="21" cy="21" r="15.915" fill="none" stroke="#e8edf5" stroke-width="6"/>${segs}
+        <text x="21" y="20.5" text-anchor="middle" font-size="3.2" font-weight="700" fill="#0f172a">${moeda(d.totalValor)}</text>
+        <text x="21" y="25" text-anchor="middle" font-size="2.2" fill="#64748b">estoque a custo</text></svg>
+      <div class="leg">${d.porLoja.map((l, i) => `<div><i style="background:${CORES[i % 4]}"></i>${e(l.nome)}
+        <b>${d.totalValor > 0 ? nu(l.valorEstoque / d.totalValor * 100, 1) : '0,0'}%</b></div>`).join('')}</div>
+    </div></div>
+  <div class="cartao"><h2>Produto por estabelecimento</h2><div class="rolagem">
+    <table><thead><tr><th>Loja</th><th class="n">Estoque</th><th class="n">Estoque a custo</th>
+      <th class="n">Custo</th><th class="n">Preço venda</th><th class="n">Margem</th>
+      <th class="n">Venda média/dia</th><th class="n">Cobertura</th><th>Situação</th></tr></thead>
+    <tbody>${d.porLoja.map((l) => `<tr>
+      <td>${e(l.nome)}${l.id === d.lojaClicada ? ' <span class="sel">(selecionada)</span>' : ''}</td>
+      <td class="n" ${l.estoque < 0 ? 'style="color:#dc2626;font-weight:700"' : ''}>${nu(l.estoque, 3)}</td>
+      <td class="n">${moeda(l.valorEstoque)}</td><td class="n">${moeda(l.custo)}</td>
+      <td class="n">${moeda(l.preco)}</td><td class="n">${l.margem == null ? '—' : `${nu(l.margem, 2)}%`}</td>
+      <td class="n">${nu(l.media, 3)}</td><td class="n">${cob(l.cobertura)}</td>
+      <td style="color:${l.cor};font-weight:700">${l.situacao}</td></tr>`).join('')}</tbody>
+    <tfoot><tr><td>Total</td><td class="n">${nu(d.totalEstoque, 3)}</td><td class="n">${moeda(d.totalValor)}</td>
+      <td colspan="4"></td><td class="n">${nu(d.mediaTotal, 3)}</td><td colspan="2"></td></tr></tfoot>
+    </table></div></div>
+</div>
+
+<div class="cartao"><h2>Oportunidades</h2>
+  <ul class="op">${d.oportunidades.map((o) => `<li>${e(o)}</li>`).join('')}</ul></div>
+
+<div class="cartao"><h2>Compra x Venda por mês (4 lojas)</h2>
+  <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Quantidade de compra e venda por mês">
+    <line x1="0" y1="${base}" x2="${W}" y2="${base}" stroke="#e2e8f0"/>${barras}
+    <rect x="${W - 190}" y="6" width="12" height="12" rx="3" fill="#2563eb"/><text x="${W - 172}" y="17" font-size="12" fill="#334155">Qtd compra</text>
+    <rect x="${W - 90}" y="6" width="12" height="12" rx="3" fill="#7c3aed"/><text x="${W - 72}" y="17" font-size="12" fill="#334155">Qtd venda</text>
+  </svg>
+  <div class="rolagem"><table><thead><tr><th></th>
+    ${d.janela.map((j) => `<th class="n">${MESES[j.mes - 1]}/${j.ano}</th>`).join('')}
+    <th class="n">Total<br>período</th><th class="n">Média<br>período</th></tr></thead>
+  <tbody>
+    ${linhaSerie('Quantidade de Compra', d.compraQtd, fq)}
+    ${linhaSerie('Quantidade de Venda', d.vendaQtd, fq)}
+    ${linhaSerie('Valor de Compra', d.compraValor, fv)}
+    ${linhaSerie('Valor de Venda', d.vendaValor, fv)}
+  </tbody></table></div>
+  <div class="nota">Compra das notas de entrada (quantidade e valor por nota); venda mensal do produto.
+    Giro/cobertura: venda set–nov/2026 ÷ 91 dias; excesso acima de 45 dias, ruptura abaixo de 5 dias.</div></div>
+
+${d.notas.length ? `<div class="cartao"><h2>Últimas notas de entrada</h2><div class="rolagem">
+  <table><thead><tr><th>Data</th><th>Loja</th><th>Nº NF</th><th>Fornecedor</th>
+    <th class="n">Qtd</th><th class="n">Custo anterior</th><th class="n">Custo atual</th><th class="n">Valor da compra</th></tr></thead>
+  <tbody>${d.notas.map((n) => `<tr><td>${e(String(n.data || '').split('-').reverse().join('/'))}</td>
+    <td>${e(siglaLoja(n.loja))}</td><td>${e(n.numero_nf || '—')}</td><td>${e(n.fornecedor || '—')}</td>
+    <td class="n">${nu(n.qtd_nf_entrada, 3)}</td><td class="n">${m(n.custo_anterior)}</td>
+    <td class="n">${m(n.custo_atual)}</td><td class="n">${m(n.valor_compra)}</td></tr>`).join('')}</tbody></table>
+  </div></div>` : ''}
+
+<div class="rodape">Gerado em ${e(d.geradoEm)} · Análise de Preço de Venda · JMarySystems</div>
+</div></body></html>`;
+}
+
 export async function render(raiz, ctx) {
   ctx.setTitulo('Análise de Alteração de Preço');
 
@@ -419,7 +631,7 @@ export async function render(raiz, ctx) {
       <button type="button" class="aba-filtro" data-aba-principal="historico"
         role="tab" aria-selected="false">Histórico de Custos</button>
       <button type="button" class="aba-filtro" data-aba-principal="compra-venda"
-        role="tab" aria-selected="false">Compra X Venda</button>
+        role="tab" aria-selected="false">Dados Gerais</button>
       <button type="button" class="aba-filtro" data-aba-principal="web"
         role="tab" aria-selected="false">Web</button>
       <button type="button" class="aba-filtro" data-aba-principal="ccg"
@@ -591,6 +803,11 @@ export async function render(raiz, ctx) {
     </div>
 
     <div id="painel-compra-venda" class="oculto">
+      <div class="cartao" style="margin-bottom:16px">
+        <div class="cartao-topo"><h2>Dados Gerais</h2>
+          <div id="dg-acoes" style="display:flex;gap:8px"></div></div>
+        <div id="dg-conteudo" class="sub">Clique em uma linha da tabela "Análise de alteração de preço" e depois nesta aba para gerar os dados gerais do produto.</div>
+      </div>
       <div class="cartao">
         <div class="cartao-topo"><h2>Compra X Venda</h2></div>
         <div class="grade grade-3" style="max-width:900px;margin-bottom:14px">
@@ -744,7 +961,7 @@ export async function render(raiz, ctx) {
     painelCompraVenda.classList.toggle('oculto', aba !== 'compra-venda');
     painelWeb.classList.toggle('oculto', aba !== 'web');
     painelCcg.classList.toggle('oculto', aba !== 'ccg');
-    if (aba === 'compra-venda') carregarCompraVenda();
+    if (aba === 'compra-venda') { gerarDadosGeraisSePendente(); carregarCompraVenda(); }
     if (aba === 'web') carregarWebSePendente();
     if (aba === 'ccg') carregarCcgSePendente();
     // A seta só faz sentido na aba Análise de Preço (onde ficam os filtros).
@@ -2651,6 +2868,7 @@ export async function render(raiz, ctx) {
             const np = calcularNovoPreco(l, anterior, atual, contextoRegra(l));
 
             return `<tr class="${l.marcado ? 'linha-marcada' : ''}"
+              data-id="${ui.esc(l.id || '')}"
               data-produto="${ui.esc(l.produto_id || '')}"
               data-loja="${ui.esc(l.loja_id || '')}"
               data-sku="${ui.esc(l.sku || '')}"
@@ -3077,6 +3295,219 @@ export async function render(raiz, ctx) {
     }
   }
 
+  // ------------------------------------------- aba Dados Gerais (HTML)
+  // Clicar na linha guarda o produto; ao abrir a aba "Dados Gerais" o HTML
+  // profissional é gerado (análise da linha + resumo do produto).
+  let dgSel = null;
+  let dgPendente = false;
+  let dgGerando = false;
+  let dgHtml = '';
+
+  function marcarDadosGerais(tr) {
+    dgSel = { ...tr.dataset };
+    dgPendente = true;
+    dgHtml = '';
+    const alvoDg = raiz.querySelector('#dg-conteudo');
+    const acoes = raiz.querySelector('#dg-acoes');
+    if (acoes) acoes.innerHTML = '';
+    if (alvoDg) {
+      alvoDg.className = 'sub';
+      alvoDg.textContent = `Produto selecionado: ${dgSel.sku} — ${dgSel.descricao || ''}. `
+        + 'O HTML é gerado ao abrir esta aba.';
+    }
+    // se a aba já estiver aberta, gera na hora
+    if (!painelCompraVenda.classList.contains('oculto')) gerarDadosGeraisSePendente();
+  }
+
+  async function gerarDadosGeraisSePendente() {
+    if (!dgSel || !dgPendente || dgGerando) return;
+    dgPendente = false;
+    dgGerando = true;
+    const alvoDg = raiz.querySelector('#dg-conteudo');
+    const acoes = raiz.querySelector('#dg-acoes');
+    alvoDg.className = 'sub';
+    alvoDg.textContent = 'Gerando HTML…';
+    try {
+      dgHtml = await gerarDadosGerais(dgSel);
+      alvoDg.className = '';
+      alvoDg.innerHTML = '<iframe id="dg-frame" title="Dados Gerais" '
+        + 'style="width:100%;height:900px;border:1px solid #e2e8f0;border-radius:12px;background:#f1f5f9"></iframe>';
+      const frame = alvoDg.querySelector('#dg-frame');
+      frame.addEventListener('load', () => {
+        try { frame.style.height = `${frame.contentDocument.documentElement.scrollHeight + 8}px`; }
+        catch { /* mantém a altura padrão */ }
+      });
+      frame.srcdoc = dgHtml;
+      acoes.innerHTML = `<button type="button" class="botao-pequeno" id="dg-abrir">Abrir em nova aba</button>
+        <button type="button" class="botao-pequeno" id="dg-imprimir">Imprimir / PDF</button>`;
+      acoes.querySelector('#dg-abrir').addEventListener('click', () => {
+        const url = URL.createObjectURL(new Blob([dgHtml], { type: 'text/html;charset=utf-8' }));
+        window.open(url, '_blank');
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+      });
+      acoes.querySelector('#dg-imprimir').addEventListener('click', () => {
+        frame.contentWindow?.focus();
+        frame.contentWindow?.print();
+      });
+    } catch (erro) {
+      alvoDg.className = 'sub';
+      alvoDg.innerHTML = `<span style="color:#b3261e">${ui.esc(erro.message || String(erro))}</span>`;
+    } finally {
+      dgGerando = false;
+    }
+  }
+
+  async function gerarDadosGerais(sel) {
+    const produtoId = sel.produto;
+    const sku = sel.sku;
+    const linha = linhas.find((x) => x.id === sel.id) || {};
+    if (!produtoId || !sku) {
+      throw new Error('Produto não vinculado ao cadastro — não é possível gerar os dados gerais.');
+    }
+    await aguardarCurvaA();
+    const hoje = new Date();
+    const janela = [];
+    for (let i = 0; i < 12; i++) {
+      const dt = new Date(hoje.getFullYear(), hoje.getMonth() - i, 1);
+      janela.push({ ano: dt.getFullYear(), mes: dt.getMonth() + 1 });
+    }
+    const anos = [...new Set(janela.map((j) => j.ano))];
+    const [ppeResp, vendasResp, notasResp, produtoResp] = await Promise.all([
+      sb.from('produto_por_estabelecimento')
+        .select('loja_id, estoque, preco_online, custo_reposicao, custo_ultima_compra')
+        .eq('produto_id', produtoId),
+      sb.from('produto_vendas_mensais')
+        .select('loja_id, ano, mes, quantidade, valor_venda')
+        .eq('produto_id', produtoId).in('ano', anos),
+      sb.from('preco_analises')
+        .select('loja_id, loja, data, qtd_nf_entrada, valor_compra, custo_atual, custo_anterior, numero_nf, fornecedor')
+        .eq('sku', sku).order('data', { ascending: false }).limit(1000),
+      sb.from('produtos')
+        .select('sku, descricao, unidade, ean, categoria_id, subcategoria_id, familia_id, marca_id')
+        .eq('id', produtoId).maybeSingle(),
+    ]);
+    const ppe = ppeResp.data || [];
+    const vendas = vendasResp.data || [];
+    const notas = notasResp.data || [];
+    const prod = produtoResp.data || {};
+    const num = (v) => Number(v) || 0;
+    const nu = (v, c = 0) => num(v).toLocaleString('pt-BR',
+      { minimumFractionDigits: c, maximumFractionDigits: c });
+    const cobFmt = (c) => (c == null ? 'sem giro' : c > 999 ? '>999 d' : `${nu(c)} d`);
+
+    const nomeDe = async (tabela, id) => {
+      if (!id) return '';
+      const { data } = await sb.from(tabela).select('descricao').eq('id', id).maybeSingle();
+      return data?.descricao || '';
+    };
+    const [categoria, subcategoria, familia, marca] = await Promise.all([
+      nomeDe('arm_categorias', prod.categoria_id),
+      nomeDe('arm_subcategorias', prod.subcategoria_id),
+      nomeDe('arm_familias', prod.familia_id),
+      nomeDe('arm_marcas', prod.marca_id),
+    ]);
+
+    const giro = new Map();
+    for (const v of vendas) {
+      if (v.ano === 2026 && v.mes >= 9 && v.mes <= 11) {
+        giro.set(v.loja_id, (giro.get(v.loja_id) || 0) + num(v.quantidade));
+      }
+    }
+    const porLoja = lojas.map((loja) => {
+      const v = ppe.find((x) => x.loja_id === loja.id) || {};
+      const estoque = num(v.estoque);
+      const ultimaNota = notas.find((n) => n.loja_id === loja.id && num(n.custo_atual) > 0);
+      const custo = ultimaNota ? num(ultimaNota.custo_atual)
+        : num(v.custo_reposicao) || num(v.custo_ultima_compra);
+      const preco = num(v.preco_online);
+      const media = (giro.get(loja.id) || 0) / 91;
+      const cobertura = media > 0 ? estoque / media : null;
+      let situacao = 'Saudável'; let cor = '#059669';
+      if (estoque < 0) { situacao = 'Estoque negativo'; cor = '#dc2626'; }
+      else if (cobertura != null && cobertura < 5) { situacao = 'Ruptura'; cor = '#dc2626'; }
+      else if (cobertura != null && cobertura > 45) { situacao = 'Excesso'; cor = '#d97706'; }
+      else if (media <= 0 && estoque > 0) { situacao = 'Sem giro'; cor = '#64748b'; }
+      return { id: loja.id, nome: loja.nome, estoque, custo, preco, media, cobertura,
+        valorEstoque: Math.max(estoque, 0) * custo, situacao, cor,
+        margem: preco > 0 && custo > 0 ? (preco - custo) / preco * 100 : null };
+    });
+    const totalEstoque = porLoja.reduce((s, l) => s + l.estoque, 0);
+    const totalValor = porLoja.reduce((s, l) => s + l.valorEstoque, 0);
+    const mediaTotal = porLoja.reduce((s, l) => s + l.media, 0);
+    const clicada = porLoja.find((l) => l.id === sel.loja) || porLoja[0];
+
+    const oportunidades = [];
+    const origens = porLoja.filter((l) => l.cobertura != null && l.cobertura > 45);
+    const destinos = porLoja.filter((l) => l.cobertura != null && l.cobertura < 5);
+    for (const dst of destinos) {
+      const necessidade = dst.media * 5 - dst.estoque;
+      const origem = origens.filter((o) => o.id !== dst.id)
+        .sort((a, b) => (b.estoque - b.media * 30) - (a.estoque - a.media * 30))[0];
+      if (origem) {
+        const qtd = Math.min(necessidade, origem.estoque - origem.media * 30);
+        if (qtd > 0) oportunidades.push(
+          `Transferir ${nu(qtd, 3)} un de ${origem.nome} (excesso, ${cobFmt(origem.cobertura)}) para ${dst.nome} (ruptura, ${cobFmt(dst.cobertura)}) — resolve sem comprar.`);
+      } else {
+        oportunidades.push(
+          `Comprar ${nu(necessidade, 3)} un para ${dst.nome} (ruptura, ${cobFmt(dst.cobertura)}; sem excesso em outra loja) — ${moeda(necessidade * dst.custo)} a custo.`);
+      }
+    }
+    for (const o of origens) {
+      if (!destinos.length) oportunidades.push(
+        `${o.nome} em excesso: ${nu(o.estoque, 3)} un, ${cobFmt(o.cobertura)} de cobertura, ${moeda((o.estoque - o.media * 45) * o.custo)} parados acima de 45 dias.`);
+    }
+    for (const l of porLoja) {
+      if (l.estoque < 0) oportunidades.push(
+        `${l.nome} com estoque negativo (${nu(l.estoque, 3)} un) — conferir entrada/baixa.`);
+      if (l.preco > 0 && l.custo > 0 && l.preco <= l.custo) oportunidades.push(
+        `${l.nome} vendendo no custo ou abaixo: preço ${moeda(l.preco)} x custo ${moeda(l.custo)} (margem ${nu(l.margem, 2)}%).`);
+      if (l.preco <= 0 && l.estoque > 0) oportunidades.push(
+        `${l.nome} sem preço de venda com ${nu(l.estoque, 3)} un em estoque.`);
+      if (l.media <= 0 && l.estoque > 0) oportunidades.push(
+        `${l.nome} sem giro set–nov com ${nu(l.estoque, 3)} un (${moeda(l.valorEstoque)}) parados.`);
+    }
+    if (!oportunidades.length) oportunidades.push(
+      'Nenhuma oportunidade imediata: cobertura saudável nas lojas, sem excesso, ruptura ou preço no custo.');
+
+    const compraQtd = new Map(); const compraValor = new Map();
+    for (const n of notas) {
+      const dt = new Date(`${n.data}T00:00:00`);
+      const k = `${dt.getFullYear()}-${dt.getMonth() + 1}`;
+      compraQtd.set(k, (compraQtd.get(k) || 0) + num(n.qtd_nf_entrada));
+      compraValor.set(k, (compraValor.get(k) || 0) + num(n.valor_compra));
+    }
+    const vendaQtd = new Map(); const vendaValor = new Map();
+    for (const v of vendas) {
+      const k = `${v.ano}-${v.mes}`;
+      vendaQtd.set(k, (vendaQtd.get(k) || 0) + num(v.quantidade));
+      vendaValor.set(k, (vendaValor.get(k) || 0) + num(v.valor_venda));
+    }
+
+    // análise da linha clicada (mesmas regras da tabela)
+    const anterior = num(linha.custo_anterior);
+    const atual = num(linha.custo_atual);
+    const praticada = num(linha.margem_praticada);
+    const alvoM = num(linha.margem_lucro);
+    const precoRef = num(linha.preco_offline) || num(linha.preco_online);
+    const np = calcularNovoPreco(linha, anterior, atual, contextoRegra(linha));
+    let diag = { texto: 'Margem adequada', nivel: 'ok' };
+    if (np.diagnostico) diag = { texto: np.diagnostico, nivel: 'ruim' };
+    else if (praticada < 0) diag = { texto: `Prejuízo Direto (-${moeda(atual - precoRef)}/un)`, nivel: 'ruim' };
+    else if (praticada < alvoM) diag = { texto: 'Abaixo da margem alvo', nivel: 'alerta' };
+
+    return montarHtmlDadosGerais({
+      produto: { sku: prod.sku || sku, descricao: prod.descricao || sel.descricao || '',
+        unidade: prod.unidade || '', ean: prod.ean || '', categoria, subcategoria, familia, marca },
+      linha, np, diag,
+      variacaoPct: anterior ? ((atual - anterior) / anterior) * 100 : null,
+      difOnAnt: difOnAnt(linha),
+      porLoja, totalEstoque, totalValor, mediaTotal, clicada, lojaClicada: sel.loja,
+      oportunidades, janela, compraQtd, compraValor, vendaQtd, vendaValor,
+      notas: notas.slice(0, 8),
+      geradoEm: hoje.toLocaleString('pt-BR'),
+    });
+  }
+
   async function mostrarCategorias(tr) {
     const alvoInfo = raiz.querySelector('#categoria-info');
     if (!alvoInfo) return;
@@ -3160,6 +3591,7 @@ export async function render(raiz, ctx) {
         mostrarCadastro(tr);
         mostrarHistorico(tr);
         mostrarCompraVendaProduto(tr);
+        marcarDadosGerais(tr);
         mostrarWebProduto(tr);
         mostrarCcgProduto(tr);
       });
