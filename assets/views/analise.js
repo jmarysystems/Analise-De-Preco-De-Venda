@@ -1746,20 +1746,20 @@ export async function render(raiz, ctx) {
         // workflow ccg-consulta.yml, que usa o certificado A1 guardado
         // nos Secrets do repo e grava ccg-resultados/<gtin>.json.
         // Exige token (config_publicacao) com Actions:write + Contents:read
-        // no repo Analise-De-Preco-De-Venda; sem isso o dispatch falha.
+        // no repo Baixar-XML (mesma comunicação/certificado do XML); sem isso o dispatch falha.
         try {
           const { data: cfg } = await sb.from('config_publicacao')
             .select('github_token').eq('id', 1).maybeSingle();
           if (!cfg?.github_token) throw new Error('Token GitHub não configurado (config_publicacao)');
           const gh = { Authorization: `Bearer ${cfg.github_token}`,
             Accept: 'application/vnd.github+json' };
-          const repo = 'https://api.github.com/repos/jmarysystems/Analise-De-Preco-De-Venda';
+          const repo = 'https://api.github.com/repos/jmarysystems/Baixar-XML';
           const requestId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
           ccgConteudo.innerHTML = 'Consulta CCG enviada ao GitHub Actions… aguardando (pode levar 1–2 min).';
           const disp = await fetch(`${repo}/actions/workflows/ccg-consulta.yml/dispatches`, {
             method: 'POST', headers: gh,
             body: JSON.stringify({ ref: 'main', inputs: { gtin,
-              cnpj: ccgDigitos(lojaSel?.cnpj_cpf), request_id: requestId } }) });
+              cnpj: ccgDigitos(lojaSel?.cnpj_cpf), loja_id: lojaSel?.id || '', request_id: requestId } }) });
           if (!disp.ok) throw new Error(`GitHub dispatch HTTP ${disp.status} — token sem permissão Actions no repo ou workflow/secrets ainda não publicados`);
           for (let i = 0; i < 36 && pedido === ccgPedido; i++) {
             await new Promise((r) => setTimeout(r, 5000));
@@ -1768,7 +1768,7 @@ export async function render(raiz, ctx) {
             const dados = JSON.parse(decodeURIComponent(escape(atob((await r.json()).content.replace(/\n/g, '')))));
             if (dados.request_id === requestId) { retorno = dados; break; }
           }
-          if (!retorno) throw new Error('Tempo esgotado aguardando o GitHub Actions — confira a aba Actions do repo (secrets CCG_CERT_PFX_BASE64/CCG_CERT_SENHA)');
+          if (!retorno) throw new Error('Tempo esgotado aguardando o GitHub Actions — confira a aba Actions do repo (workflow ccg-consulta.yml no repo Baixar-XML)');
         } catch (e) { erroConsulta = e.message || String(e); }
       } else if (consultar && gtin && endpoint) {
         try {
@@ -1883,12 +1883,11 @@ export async function render(raiz, ctx) {
         ${erroConsulta ? `<p style="color:#b3261e">Falha na consulta: ${ui.esc(erroConsulta)}</p>` : ''}
         ${endpoint ? (consultar ? '' : '<p>Clique em <b>Consultar no CCG</b> para buscar os dados deste GTIN.</p>')
           : `<p>A consulta oficial (Web Service <b>ccgConsGTIN</b> da SVRS, NT 2022.001)
-             roda no <b>GitHub Actions</b> do repo da Análise (workflow ccg-consulta.yml), com o
-             certificado A1 guardado nos <b>Secrets</b> do repositório — clique em
+             roda no <b>GitHub Actions</b> do repo <b>Baixar-XML</b> (workflow ccg-consulta.yml), reutilizando a mesma comunicação do XML: certificado A1 da loja no bucket privado e senha no cofre — clique em
              <b>Consultar no CCG</b> e aguarde 1–2 min. ${lojaSel?.certificado_enviado_em
                ? `Certificado localizado: <b>${ui.esc(lojaSel.nome)}</b>, ${ui.esc(lojaSel.tipo_certificado || 'A1')},
                   válido até ${ui.esc(String(lojaSel.certificado_validade || '').slice(0, 10).split('-').reverse().join('/'))}
-                  — falta a senha do certificado no backend para liberar a consulta aqui.`
+                  — clique em Consultar no CCG.`
                : 'Nenhuma loja tem certificado cadastrado na base.'}
              Enquanto isso, use a <b>Consulta pública SVRS</b> (botão acima) informando
              o GTIN <b>${ui.esc(gtin)}</b>.</p>
