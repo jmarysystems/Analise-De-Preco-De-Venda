@@ -2905,8 +2905,8 @@ export async function render(raiz, ctx) {
             <th>Loja</th>
             <th>SKU</th>
             <th>Descrição do Produto</th>
-            <th>Embal.<br>Entrada</th>
-            <th class="num">Qtd NF<br>Entrada</th>
+            <th>NFE<br>Entrada</th>
+            <th>CFOP</th>
             <th class="num">Novo<br>Preço</th>
             <th class="num estreita col-dif">Sugestão<br>Diferença</th>
             <th class="num">Custo<br>gerencial</th>
@@ -2957,11 +2957,11 @@ export async function render(raiz, ctx) {
             <td>${ui.esc(siglaLoja(l.loja))}</td>
             <td class="mono">${ui.esc(l.sku || '')}</td>
             <td>${ui.esc(l.descricao || '')}</td>
-            <td>${ui.esc(l.embal_entrada || '—')}
+            <td>${ui.esc(l.embal_entrada || '—')} @ ${l.qtd_nf_entrada === null || l.qtd_nf_entrada === undefined
+              ? '—' : Number(l.qtd_nf_entrada).toLocaleString('pt-BR', { maximumFractionDigits: 3 })}
               <button type="button" class="marcar" data-copiar="${ui.esc(l.id)}"
                 title="Copiar linha: SKU, descrição, custo atual, VENDA, novo preço">CP</button></td>
-            <td class="num">${l.qtd_nf_entrada === null || l.qtd_nf_entrada === undefined
-              ? '—' : Number(l.qtd_nf_entrada).toLocaleString('pt-BR', { maximumFractionDigits: 3 })}</td>
+            <td class="mono">${ui.esc(mapaXml.get(l.id)?.item?.cfop || '—')}</td>
             ${(() => {
               const fmt = (v) => (v === null ? '—' : moeda(v));
               const estilo = np.cor ? ` style="background:${np.cor};color:${np.texto}"` : '';
