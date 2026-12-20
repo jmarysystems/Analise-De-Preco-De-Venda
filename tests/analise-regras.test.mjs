@@ -69,7 +69,7 @@ const itemBase = {
   uCom: 'PAC', uTrib: 'UN', qCom: 50, qTrib: 500, fator: 10, cfop: '5102', cst: '000',
   vProd: 468.50, liquido: 468.50, quantidades: [50, 500],
   vDesc: 0, vICMSDeson: 0, vICMSST: 0, vFCPST: 0, vIPI: 0, vIPIDevol: 0,
-  vII: 0, vFrete: 0, vSeg: 0, vOutro: 0, vICMS: 93.70, pICMS: 20,
+  vII: 0, vFrete: 0, vSeg: 0, vOutro: 0, vBC: 468.50, vICMS: 93.70, pICMS: 20, pIPI: 0,
   vBCSTRet: 0, vICMSSTRet: 0, vPIS: 0, pPIS: 0, vCOFINS: 0, pCOFINS: 0, infAdProd: '',
 };
 const nota = (itens, extra = {}) => ({
@@ -127,7 +127,8 @@ const itemPole = { ...itemBase, cProd: '000000000000300530',
   xProd: 'Lanche Gostosinha Cx20kg', uCom: 'CX', uTrib: 'KG',
   qCom: 1, qTrib: 1, fator: 20, cfop: '5101', cst: '020',
   vProd: 124, liquido: 124, quantidades: [1, 20],
-  vICMS: 8.68, pICMS: 20, vPIS: 2.05, pPIS: 1.65, vCOFINS: 9.42, pCOFINS: 7.60 };
+  vBC: 43.40, vICMS: 8.68, pICMS: 20, pIPI: 0,
+  vPIS: 2.05, pPIS: 1.65, vCOFINS: 9.42, pCOFINS: 7.60 };
 c = confrontarLinhaXml(
   { sku: '100246', descricao: 'LANCHE GOSTOSINHA BOVINO KG', numero_nf: '5621702',
     serie_nf: '1', embal_entrada: 'KG', qtd_nf_entrada: 20, valor_compra: 126.10,
@@ -138,6 +139,24 @@ c = confrontarLinhaXml(
 assert.equal(c.texto, 'XML OK');
 assert.match(c.analise.quantidade, /^CONFERE/);
 assert.match(c.analise.quantidade, /1,00 × 20,00 = 20,00/);
+// 5 colunas de imposto no cálculo: BC/V./ALÍQ. ICMS, V./ALÍQ. IPI,
+// BC × alíquota conferindo e base reduzida de 65% (43,40 de 124,00)
+assert.match(c.analise.impostos, /BC ICMS R\$\s43,40, V\. ICMS R\$\s8,68, ALÍQ\. ICMS 20,00%, V\. IPI R\$\s0,00, ALÍQ\. IPI 0,00%/);
+assert.match(c.analise.impostos, /BC ICMS × ALÍQ\. ICMS = R\$\s8,68, confere/);
+assert.match(c.analise.impostos, /base de ICMS reduzida em 65,00%/);
+
+// UC com ALÍQ. ICMS de 18% no XML: gross-up usa a alíquota do item
+// (18 + 1,65 + 7,60 = 27,25%; 1.000,00 ÷ 0,7275 = 1.374,57)
+c = confrontarLinhaXml(
+  { sku: '1', descricao: 'UC MATERIAL', numero_nf: '1', serie_nf: '1',
+    embal_entrada: 'UN', qtd_nf_entrada: 10, valor_compra: 1374.57,
+    custo_atual: 137.46 },
+  nota([{ ...itemBase, cProd: 'X1', xProd: 'MATERIAL', uCom: 'UN', uTrib: 'UN',
+    qCom: 10, qTrib: 10, fator: 1, vProd: 1000, liquido: 1000, quantidades: [10],
+    vBC: 1000, vICMS: 180, pICMS: 18, pPIS: 1.65, pCOFINS: 7.60 }]),
+  null, new Set(), 'X1');
+assert.equal(c.texto, 'XML OK');
+assert.match(c.detalhe, /ICMS 18,00%/);
 
 // Mesma nota com quantidade realmente errada: continua ERRO
 c = confrontarLinhaXml(
