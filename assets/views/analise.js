@@ -1,7 +1,7 @@
 // Análise de Alteração de Preço de Venda.
 import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261213c';
 import * as ui from '../ui.js?v=20261205i';
-import { montarDanfeHtml } from './danfe.js?v=20261220q';
+import { montarDanfeHtml } from './danfe.js?v=20261220r';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -2518,8 +2518,11 @@ export async function render(raiz, ctx) {
   // O item é identificado por código do fornecedor (produto_por_
   // fornecedor), EAN do cadastro ou cProd = SKU; item SEM GTIN (FLV,
   // frios) é confrontado pelo valor líquido do item e pela quantidade
-  // convertida pela embalagem do XML (uCom CX20/SC25... ou "(CX-20)" na
-  // descrição). Valor líquido do item = vProd - vDesc - vICMSDeson
+  // convertida pela embalagem do XML (uCom CX20/SC25..., "(CX-20)",
+  // "Cx20kg" ou "56x360g" na descrição; ex.: NF 5621702/1 Pole,
+  // SKU 100246 "Lanche Gostosinha Cx20kg": XML 1 CX = entrada 20 KG,
+  // embora qTrib venha 1 KG no XML). Valor líquido do item =
+  // vProd - vDesc - vICMSDeson
   // + vICMSST + vFCPST + vIPI + vIPIDevol + vII + vFrete + vSeg + vOutro
   // (mesma composição do vNF, regra W16-10/rejeição 610: a soma dos
   // itens líquidos fecha com o valor total da nota). O valor_compra do
@@ -2613,9 +2616,7 @@ export async function render(raiz, ctx) {
         + comp.vII + comp.vFrete + comp.vSeg + comp.vOutro;
       const uCom = texto(prod, 'uCom');
       const xProd = texto(prod, 'xProd');
-      const fator = Number((uCom.toUpperCase().match(/^[A-Z]+(\d+(?:[.,]\d+)?)$/)?.[1]
-        || xProd.toUpperCase().match(/\((?:CX|SC|FD|PCT)-(\d+(?:[.,]\d+)?)\)/)?.[1]
-        || '1').replace(',', '.')) || 1;
+      const { fator, pesoEmbalagem } = fatorEmbalagemXml(uCom, xProd);
       const qCom = num(prod, 'qCom');
       const qTrib = num(prod, 'qTrib');
       return {
@@ -2623,9 +2624,13 @@ export async function render(raiz, ctx) {
         cProd: texto(prod, 'cProd'), cEAN: soDig(texto(prod, 'cEAN')),
         cEANTrib: soDig(texto(prod, 'cEANTrib')), xProd, uCom,
         ncm: texto(prod, 'NCM'), cfop: texto(prod, 'CFOP'),
-        vUnCom: num(prod, 'vUnCom'), vProd, ...comp, fator,
+        vUnCom: num(prod, 'vUnCom'), vProd, ...comp, fator, pesoEmbalagem,
         qCom, qTrib, uTrib: texto(prod, 'uTrib'), liquido,
-        quantidades: [qCom, qTrib, qCom * fator, qTrib * fator].filter((q) => q > 0),
+        // qTrib já pode vir convertida (ex.: PAC 50, qTrib 500 UN):
+        // só a qCom é multiplicada pelo fator/peso da embalagem.
+        quantidades: [qCom, qTrib, qCom * fator,
+          ...(pesoEmbalagem ? [qCom * pesoEmbalagem] : [])]
+          .filter((q) => q > 0),
       };
     });
     const tot = tags(doc, 'ICMSTot')[0];
@@ -2657,6 +2662,33 @@ export async function render(raiz, ctx) {
   const tokensDe = (v) => new Set(String(v || '')
     .normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toUpperCase()
     .split(/[^A-Z0-9]+/).filter(Boolean));
+
+  // Fator de conversão da embalagem do XML p/ a unidade da entrada:
+  // uCom CX20/SC25, "(CX-20)", "Cx20kg"/"Cx15kg" (kg por caixa) e
+  // "56x360g"/"20x500g"/"12x1kg" (unidades por caixa; pesoEmbalagem é
+  // o peso total da caixa em kg, p/ SKU lançado em KG). Sem padrão
+  // reconhecido, fator 1 (só qCom/qTrib confrontam).
+  function fatorEmbalagemXml(uCom, xProd) {
+    const numBR = (v) => Number(String(v || '').replace(',', '.')) || 0;
+    const u = String(uCom || '').toUpperCase();
+    const x = String(xProd || '').toUpperCase();
+    let fator = numBR(u.match(/^[A-Z]+(\d+(?:[.,]\d+)?)$/)?.[1]
+      || x.match(/\((?:CX|SC|FD|PCT)-(\d+(?:[.,]\d+)?)\)/)?.[1]);
+    let pesoEmbalagem = null;
+    if (!fator) {
+      const multi = x.match(/(\d+(?:[.,]\d+)?)\s*X\s*(\d+(?:[.,]\d+)?)\s*(KG|G|ML|L|UN)\b/);
+      if (multi) {
+        fator = numBR(multi[1]);
+        const q = numBR(multi[2]);
+        if (multi[3] === 'G' || multi[3] === 'ML') pesoEmbalagem = fator * q / 1000;
+        else if (multi[3] === 'KG' || multi[3] === 'L') pesoEmbalagem = fator * q;
+      } else {
+        fator = numBR(x.match(/\b(?:CX|SC|FD|PCT|CAIXA)\s*[-/ ]?\s*(\d+(?:[.,]\d+)?)\s*KG\b/)?.[1]
+          || x.match(/\b(?:CX|SC|FD|PCT)\s*[-/ ]\s*(\d+(?:[.,]\d+)?)\b/)?.[1]);
+      }
+    }
+    return { fator: fator || 1, pesoEmbalagem };
+  }
 
   function confrontarLinhaXml(l, nota, fornecedor, eans, codigoFornecedor) {
     if (!nota) {
@@ -2769,14 +2801,20 @@ export async function render(raiz, ctx) {
     // Análises separadas de quantidade e de custo (caixa do DANFE): fica
     // claro se o erro é de quantidade, de custo ou dos dois.
     const qtdConvertida = it.qCom * (it.fator || 1);
+    const qtdPeso = it.pesoEmbalagem ? it.qCom * it.pesoEmbalagem : 0;
+    const batePeso = !!(qtd !== null && qtdPeso
+      && Math.abs(qtd - qtdPeso) <= Math.max(0.01, Math.abs(qtdPeso) * 0.001)
+      && Math.abs(qtd - qtdConvertida) > Math.max(0.01, Math.abs(qtdConvertida) * 0.001));
     const analiseQuantidade = (escolhido.qok ? 'CONFERE — ' : 'NÃO CONFERE — ')
       + `entrada ${qtd === null ? '—' : fmtQtd(qtd)} ${l.embal_entrada || ''} × XML `
       + `${fmtQtd(it.qCom)} ${it.uCom}`
-      + (it.qTrib && it.qTrib !== it.qCom
-        ? ` (quantidade tributável ${fmtQtd(it.qTrib)} ${it.uTrib || ''})`
+      + (batePeso
+        ? ` (${fmtQtd(it.qCom)} × ${fmtQtd(it.pesoEmbalagem)} kg da embalagem = ${fmtQtd(qtdPeso)} kg)`
         : qtdConvertida > it.qCom
           ? ` (${fmtQtd(it.qCom)} × ${fmtQtd(it.fator)} = ${fmtQtd(qtdConvertida)} na embalagem convertida)`
-          : '')
+          : it.qTrib && it.qTrib !== it.qCom
+            ? ` (quantidade tributável ${fmtQtd(it.qTrib)} ${it.uTrib || ''})`
+            : '')
       + (escolhido.qok ? '.' : qtd !== null && qtd <= escolhido.qMax + 0.01
         ? '; quantidade menor que a do item (SKU derivado/partido só confere se o custo unitário bater).'
         : '; quantidade da entrada maior que a do item no XML.');
