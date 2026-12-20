@@ -1,6 +1,7 @@
 // Análise de Alteração de Preço de Venda.
 import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261213c';
 import * as ui from '../ui.js?v=20261205i';
+import { montarDanfeHtml } from './danfe.js?v=20261220b';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -622,6 +623,8 @@ export async function render(raiz, ctx) {
         role="tab" aria-selected="true">Análise de Preço</button>
       <button type="button" class="aba-filtro" data-aba-principal="regras"
         role="tab" aria-selected="false">Regras</button>
+      <button type="button" class="aba-filtro" data-aba-principal="nfe"
+        role="tab" aria-selected="false">Nfe</button>
       <button type="button" class="aba-filtro" data-aba-principal="categorias"
         role="tab" aria-selected="false">Categorias</button>
       <button type="button" class="aba-filtro" data-aba-principal="vendas"
@@ -753,6 +756,14 @@ export async function render(raiz, ctx) {
             data-regra="${r.numero}">Regra ${r.numero}</button>`).join('')}
         </div>
         <div id="regra-conteudo"></div>
+      </div>
+    </div>
+
+    <div id="painel-nfe" class="oculto">
+      <div class="cartao">
+        <div class="cartao-topo"><h2>Nfe</h2>
+          <div id="nfe-acoes" style="display:flex;gap:8px"></div></div>
+        <div id="nfe-conteudo" class="sub">Clique em uma linha da tabela "Análise de alteração de preço" para localizar o XML da nota fiscal e gerar o DANFE aqui.</div>
       </div>
     </div>
 
@@ -897,6 +908,7 @@ export async function render(raiz, ctx) {
   // ---------------------------------------------------------- abas principais
   const painelAnalise = raiz.querySelector('#painel-analise');
   const painelRegras = raiz.querySelector('#painel-regras');
+  const painelNfe = raiz.querySelector('#painel-nfe');
   const painelCategorias = raiz.querySelector('#painel-categorias');
   const painelVendas = raiz.querySelector('#painel-vendas');
   const painelHistorico = raiz.querySelector('#painel-historico');
@@ -933,6 +945,7 @@ export async function render(raiz, ctx) {
     }
     painelAnalise.classList.toggle('oculto', aba !== 'analise');
     painelRegras.classList.toggle('oculto', aba !== 'regras');
+    painelNfe.classList.toggle('oculto', aba !== 'nfe');
     painelCategorias.classList.toggle('oculto', aba !== 'categorias');
     painelVendas.classList.toggle('oculto', aba !== 'vendas');
     painelHistorico.classList.toggle('oculto', aba !== 'historico');
@@ -3332,6 +3345,150 @@ export async function render(raiz, ctx) {
   let dgGerando = false;
   let dgHtml = '';
 
+  // ------------------------------------------------ aba Nfe (DANFE em HTML)
+  // Ao clicar numa linha, localiza o XML da nota (xml_baixados) pelo número da
+  // NF, série, loja e fornecedor, e gera o DANFE na aba Nfe.
+  let nfeToken = 0;
+  let nfeHtml = '';
+  let nfeXml = '';
+  let nfeNome = 'nfe';
+
+  const semAcento = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase().replace(/[^A-Z0-9 ]/g, ' ');
+  const tokensNome = (s) => new Set(semAcento(s).split(/\s+/)
+    .filter((w) => w.length >= 4 && !['LTDA', 'COMERCIO', 'COMERCIAL', 'PRODUTOS', 'ALIMENTICIOS',
+      'DISTRIBUIDORA', 'INDUSTRIA', 'EIRELI'].includes(w)));
+
+  function nfeMensagem(texto, erro = false) {
+    const alvoNfe = raiz.querySelector('#nfe-conteudo');
+    const acoes = raiz.querySelector('#nfe-acoes');
+    if (acoes) acoes.innerHTML = '';
+    alvoNfe.className = 'sub';
+    alvoNfe.innerHTML = erro
+      ? `<span style="color:#b3261e">${texto}</span>` : texto;
+  }
+
+  async function localizarXml(linha) {
+    const nf = String(linha.numero_nf || '').replace(/\D/g, '');
+    if (!nf) throw new Error('A linha não tem número de nota fiscal.');
+    const serie = (String(linha.serie_nf || '').replace(/\D/g, '') || '1').padStart(3, '0');
+    const padrao = `${'_'.repeat(22)}${serie}${nf.padStart(9, '0')}%`;
+    const { data: cands, error } = await sb.from('xml_baixados')
+      .select('id, chave, schema, emitente_cnpj, emitente_nome, emitida_em, loja_id')
+      .like('chave', padrao);
+    if (error) throw new Error(`Erro ao consultar os XMLs: ${error.message}`);
+    if (!cands?.length) return { naoEncontrado: true, nf, serie };
+
+    // fornecedor pelo código da linha (pode não ter CNPJ ou não estar visível)
+    let cnpjForn = '';
+    let nomeForn = linha.fornecedor || '';
+    if (linha.cod_fornecedor) {
+      try {
+        const { data: fs } = await sb.from('fornecedores')
+          .select('cnpj_cpf, razao_social, nome_fantasia')
+          .eq('codigo_fornecedor', String(linha.cod_fornecedor)).limit(1);
+        if (fs?.length) {
+          cnpjForn = String(fs[0].cnpj_cpf || '').replace(/\D/g, '');
+          nomeForn = fs[0].razao_social || nomeForn;
+        }
+      } catch { /* sem acesso ao cadastro: segue só com o nome da linha */ }
+    }
+    const tokF = tokensNome(`${nomeForn} ${linha.fornecedor || ''}`);
+    const avaliados = cands.map((c) => {
+      const cnpjC = String(c.emitente_cnpj || c.chave.slice(6, 20)).replace(/\D/g, '');
+      const cnpjOk = cnpjForn.length === 14 ? cnpjC.slice(0, 8) === cnpjForn.slice(0, 8) : null;
+      const sobreposto = [...tokensNome(c.emitente_nome)].filter((w) => tokF.has(w)).length;
+      return { c, cnpjOk, nomeOk: sobreposto > 0, lojaOk: !!linha.loja_id && c.loja_id === linha.loja_id,
+        completo: /procnfe/i.test(c.schema || '') };
+    }).filter((a) => a.cnpjOk !== false);
+    if (!avaliados.length) return { naoEncontrado: true, nf, serie, outroFornecedor: true };
+    avaliados.sort((a, b) => (b.lojaOk - a.lojaOk) || ((b.cnpjOk === true) - (a.cnpjOk === true))
+      || (b.nomeOk - a.nomeOk) || (b.completo - a.completo)
+      || String(b.c.emitida_em).localeCompare(String(a.c.emitida_em)));
+    const melhor = avaliados[0];
+    if (!melhor.lojaOk && melhor.cnpjOk !== true && !melhor.nomeOk) {
+      return { naoEncontrado: true, nf, serie, outroFornecedor: true };
+    }
+    if (!melhor.completo) return { apenasResumo: true, nf, serie, chave: melhor.c.chave };
+    const criterios = ['número e série da NF'];
+    if (melhor.lojaOk) criterios.push('loja de destino');
+    if (melhor.cnpjOk === true) criterios.push('CNPJ do fornecedor');
+    else if (melhor.nomeOk) criterios.push('nome do fornecedor (cadastro sem CNPJ)');
+    return { registro: melhor.c, criterios };
+  }
+
+  async function gerarNfe(sel) {
+    const meuToken = ++nfeToken;
+    const linha = linhas.find((x) => x.id === sel.id);
+    if (!linha) { nfeMensagem('Linha não encontrada.', true); return; }
+    nfeHtml = ''; nfeXml = '';
+    nfeMensagem(`Localizando o XML da NF ${ui.esc(linha.numero_nf || '')}…`);
+    try {
+      const achou = await localizarXml(linha);
+      if (meuToken !== nfeToken) return; // outra linha foi clicada
+      const dadosNota = `NF <b>${ui.esc(linha.numero_nf || '—')}</b> · série ${ui.esc(linha.serie_nf || '—')}`
+        + ` · fornecedor cód. <b>${ui.esc(linha.cod_fornecedor || '—')}</b> ${ui.esc(linha.fornecedor || '')}`
+        + ` · ${ui.esc(linha.loja || '')}`;
+      if (achou.naoEncontrado) {
+        nfeMensagem(`${dadosNota}<br><br>XML não encontrado na base (xml_baixados)`
+          + `${achou.outroFornecedor ? ': há nota com esse número, mas de outro fornecedor/loja' : ''}. `
+          + 'Baixe o XML pelo sistema Baixar-XML e clique na linha novamente.');
+        return;
+      }
+      if (achou.apenasResumo) {
+        nfeMensagem(`${dadosNota}<br><br>Só o resumo da nota foi baixado (chave ${ui.esc(achou.chave)}). `
+          + 'Falta o XML completo (procNFe) para montar o DANFE — conclua o download no Baixar-XML.');
+        return;
+      }
+      const { data: doc, error } = await sb.from('xml_baixados').select('xml')
+        .eq('id', achou.registro.id).single();
+      if (meuToken !== nfeToken) return;
+      if (error || !doc?.xml) throw new Error(error?.message || 'XML vazio.');
+      nfeXml = doc.xml;
+      nfeNome = `NFe_${achou.registro.chave}`;
+      nfeHtml = montarDanfeHtml(doc.xml, { barra: true });
+      const htmlFrame = montarDanfeHtml(doc.xml, { barra: false });
+
+      const alvoNfe = raiz.querySelector('#nfe-conteudo');
+      const acoes = raiz.querySelector('#nfe-acoes');
+      alvoNfe.className = '';
+      alvoNfe.innerHTML = `<div class="sub" style="margin-bottom:10px">${dadosNota}<br>`
+        + `XML localizado por: ${ui.esc(achou.criterios.join(', '))} · chave ${ui.esc(achou.registro.chave)}</div>`
+        + '<iframe id="nfe-frame" title="DANFE" style="width:100%;height:900px;border:1px solid #e2e8f0;'
+        + 'border-radius:12px;background:#e5e7eb"></iframe>';
+      const frame = alvoNfe.querySelector('#nfe-frame');
+      frame.addEventListener('load', () => {
+        try { frame.style.height = `${frame.contentDocument.documentElement.scrollHeight + 8}px`; }
+        catch { /* mantém a altura padrão */ }
+      });
+      frame.srcdoc = htmlFrame;
+      acoes.innerHTML = `<button type="button" class="botao-pequeno" id="nfe-abrir">Abrir em nova aba</button>
+        <button type="button" class="botao-pequeno" id="nfe-imprimir">Imprimir / PDF</button>
+        <button type="button" class="botao-pequeno" id="nfe-xml">Baixar XML</button>`;
+      acoes.querySelector('#nfe-abrir').addEventListener('click', () => {
+        const url = URL.createObjectURL(new Blob([nfeHtml], { type: 'text/html;charset=utf-8' }));
+        window.open(url, '_blank');
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+      });
+      acoes.querySelector('#nfe-imprimir').addEventListener('click', () => {
+        frame.contentWindow?.focus();
+        frame.contentWindow?.print();
+      });
+      acoes.querySelector('#nfe-xml').addEventListener('click', () => {
+        const url = URL.createObjectURL(new Blob([nfeXml], { type: 'application/xml' }));
+        const a = document.createElement('a');
+        a.href = url; a.download = `${nfeNome}.xml`; a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+      });
+    } catch (erro) {
+      if (meuToken === nfeToken) nfeMensagem(ui.esc(erro.message || String(erro)), true);
+    }
+  }
+
+  function marcarNfe(tr) {
+    gerarNfe({ ...tr.dataset });
+  }
+
   function marcarDadosGerais(tr) {
     dgSel = { ...tr.dataset };
     dgPendente = true;
@@ -3619,6 +3776,7 @@ export async function render(raiz, ctx) {
         mostrarCadastro(tr);
         mostrarHistorico(tr);
         marcarDadosGerais(tr);
+        marcarNfe(tr);
         mostrarWebProduto(tr);
         mostrarCcgProduto(tr);
       });
