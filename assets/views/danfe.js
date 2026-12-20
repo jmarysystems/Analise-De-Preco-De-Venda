@@ -76,7 +76,7 @@ function barrasSvg(chave) {
     + `shape-rendering="crispEdges" fill="#000" role="img" aria-label="Código de barras da chave de acesso">${rects}</svg>`;
 }
 
-export function montarDanfeHtml(textoXml, { barra = true } = {}) {
+export function montarDanfeHtml(textoXml, { barra = true, destaqueNItem = '', destaqueCProd = '' } = {}) {
   const limpo = textoXml.replace(/\sxmlns(:\w+)?="[^"]*"/g, '');
   const doc = new DOMParser().parseFromString(limpo, 'application/xml');
   if (doc.querySelector('parsererror')) throw new Error('XML inválido: não foi possível ler a NF-e.');
@@ -103,13 +103,20 @@ export function montarDanfeHtml(textoXml, { barra = true } = {}) {
     `<div class="dup"><span>Nº ${esc(t(d, 'nDup'))}</span><span>Venc. ${data(t(d, 'dVenc'))}</span>`
     + `<b>R$ ${num(t(d, 'vDup'))}</b></div>`).join('');
 
-  const linhas = [...inf.querySelectorAll('det')].map((det) => {
+  // Linha do produto clicado na Análise: bege, negrito e fonte um pouco
+  // maior. Identifica pelo nItem do XML; sem nItem, pelo cProd (1ª ocorrência).
+  let destaqueUsado = false;
+  const linhas = [...inf.querySelectorAll('det')].map((det, indice) => {
     const p = det.querySelector('prod');
     const icms = det.querySelector('imposto ICMS')?.firstElementChild || null;
     const ipit = det.querySelector('imposto IPI IPITrib');
     const cst = t(icms, 'CST') || t(icms, 'CSOSN');
     const adProd = t(det, 'infAdProd');
-    return `<tr><td>${esc(t(p, 'cProd'))}</td>`
+    const nItem = det.getAttribute('nItem') || String(indice + 1);
+    const destaque = !destaqueUsado && ((destaqueNItem && nItem === String(destaqueNItem))
+      || (!destaqueNItem && destaqueCProd && t(p, 'cProd') === String(destaqueCProd)));
+    if (destaque) destaqueUsado = true;
+    return `<tr${destaque ? ' class="destaque"' : ''}><td>${esc(t(p, 'cProd'))}</td>`
       + `<td class="d">${esc(t(p, 'xProd'))}${adProd ? `<small>${esc(adProd)}</small>` : ''}</td>`
       + `<td>${esc(t(p, 'NCM'))}</td><td>${t(icms, 'orig')}${cst}</td><td>${esc(t(p, 'CFOP'))}</td>`
       + `<td>${esc(t(p, 'uCom'))}</td><td class="n">${qtd(t(p, 'qCom'))}</td>`
@@ -158,6 +165,8 @@ table{border-collapse:collapse;width:100%;font-size:7pt}
 th,td{border:1px solid #000;padding:2px 3px;vertical-align:top}
 th{font-size:6pt;text-transform:uppercase;background:#f1f1f1;text-align:center}
 td.n{text-align:right;white-space:nowrap}td.d small{display:block;color:#333;font-size:6pt}
+tr.destaque td{background:#f5f0dc;font-weight:700;font-size:8pt;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+tr.destaque td.d small{font-size:7pt;font-weight:700}
 thead{display:table-header-group}tr{break-inside:avoid}
 .dup{display:inline-flex;gap:10px;border:1px solid #000;padding:2px 6px;margin:2px 4px 2px 0}
 .adic{min-height:70px;font-size:7.5pt;white-space:pre-wrap}

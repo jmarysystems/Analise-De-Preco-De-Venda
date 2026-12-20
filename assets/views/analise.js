@@ -1,7 +1,7 @@
 // Análise de Alteração de Preço de Venda.
 import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261213c';
 import * as ui from '../ui.js?v=20261205i';
-import { montarDanfeHtml } from './danfe.js?v=20261220b';
+import { montarDanfeHtml } from './danfe.js?v=20261220c';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -2433,7 +2433,7 @@ export async function render(raiz, ctx) {
     const ide = tags(doc, 'ide')[0];
     const emit = tags(doc, 'emit')[0];
     const chave = soDig(row.chave);
-    const itens = tags(doc, 'det').map((det) => {
+    const itens = tags(doc, 'det').map((det, indice) => {
       const prod = tags(det, 'prod')[0] || det;
       const imp = tags(det, 'imposto')[0];
       const vProd = num(prod, 'vProd');
@@ -2448,6 +2448,7 @@ export async function render(raiz, ctx) {
       const qCom = num(prod, 'qCom');
       const qTrib = num(prod, 'qTrib');
       return {
+        nItem: det.getAttribute('nItem') || String(indice + 1),
         cProd: texto(prod, 'cProd'), cEAN: soDig(texto(prod, 'cEAN')),
         cEANTrib: soDig(texto(prod, 'cEANTrib')), xProd, uCom,
         ncm: texto(prod, 'NCM'), cfop: texto(prod, 'CFOP'),
@@ -3646,8 +3647,20 @@ export async function render(raiz, ctx) {
       if (error || !doc?.xml) throw new Error(error?.message || 'XML vazio.');
       nfeXml = doc.xml;
       nfeNome = `NFe_${achou.registro.chave}`;
-      nfeHtml = montarDanfeHtml(doc.xml, { barra: true });
-      const htmlFrame = montarDanfeHtml(doc.xml, { barra: false });
+      // Destaca no DANFE a linha do produto clicado (bege, negrito, fonte
+      // maior): item identificado pelo confronto com o XML; só destaca se
+      // o confronto for desta mesma nota. Sem item identificado, sem destaque.
+      let destaque = {};
+      try {
+        const confronto = await dadosXmlDaLinha(linha);
+        if (meuToken !== nfeToken) return;
+        if (confronto?.item && confronto.nota?.chave === soDig(achou.registro.chave)) {
+          destaque = { destaqueNItem: confronto.item.nItem || '',
+            destaqueCProd: confronto.item.cProd || '' };
+        }
+      } catch { /* sem destaque: DANFE sai como antes */ }
+      nfeHtml = montarDanfeHtml(doc.xml, { barra: true, ...destaque });
+      const htmlFrame = montarDanfeHtml(doc.xml, { barra: false, ...destaque });
 
       const alvoNfe = raiz.querySelector('#nfe-conteudo');
       const acoes = raiz.querySelector('#nfe-acoes');
