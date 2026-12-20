@@ -2906,6 +2906,7 @@ export async function render(raiz, ctx) {
             <th>SKU</th>
             <th>Descrição do Produto</th>
             <th>NFE<br>Entrada</th>
+            <th>XML<br>Entrada</th>
             <th>CFOP</th>
             <th class="num">Novo<br>Preço</th>
             <th class="num estreita col-dif">Sugestão<br>Diferença</th>
@@ -2961,6 +2962,10 @@ export async function render(raiz, ctx) {
               ? '—' : Number(l.qtd_nf_entrada).toLocaleString('pt-BR', { maximumFractionDigits: 3 })}
               <button type="button" class="marcar" data-copiar="${ui.esc(l.id)}"
                 title="Copiar linha: SKU, descrição, custo atual, VENDA, novo preço">CP</button></td>
+            <td>${(() => { const item = mapaXml.get(l.id)?.item;
+              return item ? `${ui.esc(item.uCom || '—')} @ ${Number(item.qCom || 0)
+                .toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`
+                : '—'; })()}</td>
             <td class="mono">${ui.esc(mapaXml.get(l.id)?.item?.cfop || '—')}</td>
             ${(() => {
               const fmt = (v) => (v === null ? '—' : moeda(v));
@@ -3005,7 +3010,7 @@ export async function render(raiz, ctx) {
           }).join('')}
         </tbody>
         <tfoot><tr>
-          <th colspan="11" class="num">Variação total de custo</th>
+          <th colspan="12" class="num">Variação total de custo</th>
           <th colspan="13" class="num">${moeda(variacaoCusto)}</th>
         </tr></tfoot>
       </table></div>
