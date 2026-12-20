@@ -1,7 +1,7 @@
 // Análise de Alteração de Preço de Venda.
 import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261213c';
 import * as ui from '../ui.js?v=20261205i';
-import { montarDanfeHtml } from './danfe.js?v=20261220r';
+import { montarDanfeHtml } from './danfe.js?v=20261220s';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -2594,16 +2594,20 @@ export async function render(raiz, ctx) {
       const prod = tags(det, 'prod')[0] || det;
       const imp = tags(det, 'imposto')[0];
       const icmsEl = tags(imp, 'ICMS')[0]?.firstElementChild || null;
+      const ipiEl = tags(imp, 'IPI')[0]?.firstElementChild || null;
       const pisEl = tags(imp, 'PIS')[0]?.firstElementChild || null;
       const cofinsEl = tags(imp, 'COFINS')[0]?.firstElementChild || null;
       const vProd = num(prod, 'vProd');
       const comp = {
         vDesc: num(prod, 'vDesc'), vICMSDeson: num(imp, 'vICMSDeson'),
         vICMSST: num(imp, 'vICMSST'), vFCPST: num(imp, 'vFCPST'),
-        vIPI: num(imp, 'vIPI'), vIPIDevol: num(imp, 'vIPIDevol'),
+        vIPI: num(ipiEl, 'vIPI') || num(imp, 'vIPI'),
+        pIPI: num(ipiEl, 'pIPI'), vIPIDevol: num(imp, 'vIPIDevol'),
         vII: num(imp, 'vII'), vFrete: num(prod, 'vFrete'),
         vSeg: num(prod, 'vSeg'), vOutro: num(prod, 'vOutro'),
-        vICMS: num(imp, 'vICMS'), pICMS: num(imp, 'pICMS'),
+        vBC: num(icmsEl, 'vBC'),
+        vICMS: num(icmsEl, 'vICMS') || num(imp, 'vICMS'),
+        pICMS: num(icmsEl, 'pICMS') || num(imp, 'pICMS'),
         cst: texto(icmsEl, 'CST') || texto(icmsEl, 'CSOSN'),
         vBCSTRet: num(icmsEl, 'vBCSTRet'),
         vICMSSTRet: num(icmsEl, 'vICMSSTRet'),
@@ -2770,10 +2774,22 @@ export async function render(raiz, ctx) {
     // creditáveis (PIS/COFINS 9,25% ou ICMS 20% + PIS/COFINS 29,25%)
     // sobre o líquido é composição de custo do CISSPoder, não erro.
     const uc = /^UC\b/i.test(String(l.descricao || '').trim());
+    // Alíquotas do próprio XML (BC/V./ALÍQ. ICMS e IPI da aba Dados do
+    // XML): PIS+COFINS do item e ICMS pela ALÍQ. ICMS destacada; sem
+    // destaque (CST 60) usa o padrão CE 20% + 9,25% já conferido.
+    const aliqPisCofins = ((it.pPIS || 0) + (it.pCOFINS || 0)) / 100 || 0.0925;
+    const aliqIcms = (it.pICMS || 0) / 100 || 0.20;
+    const fmtAliq = (a) => (a * 100).toLocaleString('pt-BR',
+      { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const rotuloPisCofins = `PIS ${fmtAliq((it.pPIS || 1.65) / 100)}%`
+      + ` + COFINS ${fmtAliq((it.pCOFINS || 7.60) / 100)}%`;
     const grossUpUc = (uc && escolhido.ident && escolhido.qok
       && custoConfereValor && valor !== null && it.liquido > 0)
-      ? [{ aliq: 0.0925, rotulo: 'PIS 1,65% + COFINS 7,60%' },
-         { aliq: 0.2925, rotulo: 'ICMS 20% + PIS 1,65% + COFINS 7,60%' }]
+      ? [{ aliq: aliqPisCofins, rotulo: rotuloPisCofins },
+         { aliq: aliqIcms + aliqPisCofins,
+           rotulo: `ICMS ${fmtAliq(aliqIcms)}% + ${rotuloPisCofins}` }]
+        .filter((g, i, arr) =>
+          arr.findIndex((x) => Math.abs(x.aliq - g.aliq) < 1e-9) === i)
         .find((g) => Math.abs(valor - it.liquido / (1 - g.aliq)) <= tolValor) || null
       : null;
     let ok;
@@ -2827,11 +2843,31 @@ export async function render(raiz, ctx) {
       ['outras despesas', it.vOutro],
     ].filter(([, v]) => v).map(([n, v]) => `${n} ${v < 0 ? '−' : '+'} ${moeda(Math.abs(v))}`)
       .join(' ');
+    const baseRefIcms = it.vProd - it.vDesc;
+    const icmsCalculado = it.vBC && it.pICMS ? it.vBC * it.pICMS / 100 : null;
+    const reducaoBaseIcms = it.vBC > 0 && baseRefIcms > 0
+      && it.vBC < baseRefIcms * 0.995
+      ? (1 - it.vBC / baseRefIcms) * 100 : 0;
     const analiseImpostos = `Cálculo de impostos do item: ${parcelas || `valor do item ${moeda(it.vProd)}`}`
       + ` = valor líquido ${moeda(it.liquido)} (mesma composição do total da nota: `
       + 'produtos − desconto − ICMS desonerado + ICMS ST + FCP ST + frete + seguro '
       + '+ outras despesas + II + IPI + IPI devolvido)'
-      + (it.vICMS ? `; ICMS próprio destacado ${moeda(it.vICMS)}${it.pICMS ? ` (${fmtQtd(it.pICMS)}%)` : ''} já está dentro do valor do item, não soma de novo` : '')
+      + `; BC ICMS ${moeda(it.vBC || 0)}, V. ICMS ${moeda(it.vICMS || 0)}, `
+      + `ALÍQ. ICMS ${fmtQtd(it.pICMS || 0)}%, V. IPI ${moeda(it.vIPI || 0)}, `
+      + `ALÍQ. IPI ${fmtQtd(it.pIPI || 0)}%`
+      + (icmsCalculado !== null
+        ? Math.abs(icmsCalculado - it.vICMS) <= 0.02
+          ? ` (BC ICMS × ALÍQ. ICMS = ${moeda(icmsCalculado)}, confere com o V. ICMS)`
+          : ` (atenção: BC ICMS × ALÍQ. ICMS = ${moeda(icmsCalculado)}, difere do V. ICMS `
+            + `${moeda(it.vICMS)} — divergência do XML, não da entrada)`
+        : '')
+      + (reducaoBaseIcms
+        ? `; base de ICMS reduzida em ${fmtQtd(reducaoBaseIcms)}% sobre ${moeda(baseRefIcms)}`
+          + ` (ICMS efetivo de ${fmtQtd(it.vICMS / baseRefIcms * 100)}% sobre o valor do item)`
+        : '')
+      + (it.vICMS ? '; ICMS próprio destacado já está dentro do valor do item, não soma de novo' : '')
+      + (it.vIPI ? '; V. IPI já está somado no valor líquido' : it.pIPI
+        ? '; ALÍQ. IPI sem V. IPI destacado no item' : '')
       + (it.cst ? `; CFOP ${it.cfop}, CST ${it.cst}` : '')
       + (it.vICMSSTRet ? `; ICMS ST já recolhido anteriormente (CST 60): base ${moeda(it.vBCSTRet)}, `
         + `ICMS ST retido ${moeda(it.vICMSSTRet)}, sem destaque de ICMS na nota` : '')
@@ -3885,6 +3921,11 @@ export async function render(raiz, ctx) {
             ${campo('QUANTIDADE', 'xml_quantidade', '', 'text', 'readonly')}
             ${campo('VALOR UNITÁRIO', 'xml_vunit', '', 'text', 'readonly')}
             ${campo('VALOR TOTAL', 'xml_vtotal', '', 'text', 'readonly')}
+            ${campo('BC ICMS', 'xml_vbc_icms', '', 'text', 'readonly')}
+            ${campo('V. ICMS', 'xml_vicms', '', 'text', 'readonly')}
+            ${campo('V. IPI', 'xml_vipi', '', 'text', 'readonly')}
+            ${campo('ALÍQ. ICMS', 'xml_picms', '', 'text', 'readonly')}
+            ${campo('ALÍQ. IPI', 'xml_pipi', '', 'text', 'readonly')}
           </div>
         </div>
         <div class="linha-acoes" style="margin-top:12px">
@@ -3951,6 +3992,11 @@ export async function render(raiz, ctx) {
         por('xml_quantidade', it ? fmtXmlNum(it.qCom) : '');
         por('xml_vunit', it ? fmtXmlNum(it.vUnCom) : '');
         por('xml_vtotal', it ? fmtXmlNum(it.vProd, 2) : '');
+        por('xml_vbc_icms', it ? fmtXmlNum(it.vBC || 0, 2) : '');
+        por('xml_vicms', it ? fmtXmlNum(it.vICMS || 0, 2) : '');
+        por('xml_vipi', it ? fmtXmlNum(it.vIPI || 0, 2) : '');
+        por('xml_picms', it ? fmtXmlNum(it.pICMS || 0, 2) : '');
+        por('xml_pipi', it ? fmtXmlNum(it.pIPI || 0, 2) : '');
         status.innerHTML = `<strong>${ui.esc(r.texto || '')}</strong>`
           + (r.detalhe ? ` — ${ui.esc(r.detalhe)}` : '');
       } catch (erro) {
