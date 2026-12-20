@@ -18,10 +18,10 @@ const codigo = [
   trecho('function arredondar99(', 'const dataBR ='),
   trecho('const soDig =', 'const lojaIdDe ='),
   trecho('const tokensDe =', 'async function carregarConfrontoXml()'),
-  '({ arredondar99, calcularNovoPreco, confrontarLinhaXml, fatorEmbalagemXml })',
+  '({ arredondar99, calcularNovoPreco, confrontarLinhaXml, fatorEmbalagemXml, comparativoErroEntrada })',
 ].join('\n');
-const { arredondar99, calcularNovoPreco, confrontarLinhaXml, fatorEmbalagemXml } =
-  vm.runInNewContext(codigo);
+const { arredondar99, calcularNovoPreco, confrontarLinhaXml, fatorEmbalagemXml,
+  comparativoErroEntrada } = vm.runInNewContext(codigo);
 
 const linha = (extra = {}) => ({
   cod_fornecedor: '999', preco_online: 0, margem_praticada: 0,
@@ -167,6 +167,22 @@ c = confrontarLinhaXml(
     emitCnpj: '03282301000143' }),
   null, new Set(), '000000000000300530');
 assert.equal(c.texto, 'ERRO DE ENTRADA');
+
+// Comparativo da caixa de erro (exemplo Kinder Joy): unitário do
+// cadastro = valor da compra ÷ QTD NF ENTRADA (1.193,81 ÷ 168 = 7,1060)
+assert.deepEqual(
+  JSON.parse(JSON.stringify(comparativoErroEntrada(
+    { embal_entrada: 'UN', qtd_nf_entrada: 168, valor_compra: 1193.81 },
+    { uCom: 'UN', qCom: 96, vProd: 718.08, vUnCom: 7.48 }))),
+  {
+    cadastro: { embalagem: 'UN', quantidade: '168',
+      valorCompra: '1.193,81', valorUnitario: '7,106' },
+    xml: { unidade: 'UN', quantidade: '96,00',
+      valorTotal: '718,08', valorUnitario: '7,48' },
+  });
+assert.equal(comparativoErroEntrada(
+  { embal_entrada: 'UN', qtd_nf_entrada: 0, valor_compra: 10 }, null)
+  .cadastro.valorUnitario, '—');
 
 // Sem nota: SEM XML
 c = confrontarLinhaXml({ sku: '1', numero_nf: '9', serie_nf: '1' }, null, null, new Set(), '');
