@@ -111,8 +111,10 @@ export function montarDanfeHtml(textoXml, { barra = true, destaqueNItem = '', de
     if (!erroEntrada || erroEntradaUsado) return '';
     erroEntradaUsado = true;
     const motivos = Array.isArray(erroEntrada.motivos) ? erroEntrada.motivos : [erroEntrada.motivos].filter(Boolean);
-    return `<tr class="erro-entrada"><td colspan="14">
-      <div class="erro-titulo">ERRO DE ENTRADA${erroEntrada.tipo ? ` — ${esc(erroEntrada.tipo)}` : ''} — CONFERÊNCIA COM O XML</div>
+    const obs = !!erroEntrada.titulo;
+    return `<tr class="erro-entrada${obs ? ' observacao' : ''}"><td colspan="14">
+      <div class="erro-titulo">${obs ? esc(erroEntrada.titulo)
+        : `ERRO DE ENTRADA${erroEntrada.tipo ? ` — ${esc(erroEntrada.tipo)}` : ''}`} — CONFERÊNCIA COM O XML</div>
       <div class="erro-grade">
         <div><span>Nota fiscal</span><b>${esc(erroEntrada.nota || '—')}</b></div>
         <div><span>Fornecedor</span><b>${esc(erroEntrada.fornecedor || '—')}</b></div>
@@ -122,7 +124,7 @@ export function montarDanfeHtml(textoXml, { barra = true, destaqueNItem = '', de
         ${erroEntrada.quantidade ? `<div class="erro-largo"><span>Análise da quantidade</span><b>${esc(erroEntrada.quantidade)}</b></div>` : ''}
         ${erroEntrada.custo ? `<div class="erro-largo"><span>Análise do custo</span><b>${esc(erroEntrada.custo)}</b></div>` : ''}
         ${erroEntrada.impostos ? `<div class="erro-largo"><span>Cálculo de impostos</span><b>${esc(erroEntrada.impostos)}</b></div>` : ''}
-        <div class="erro-largo"><span>Motivo do erro</span><b>${motivos.map((m) => esc(m)).join('<br>') || 'Divergência entre a entrada e o XML.'}</b></div>
+        <div class="erro-largo"><span>${obs ? 'Conclusão' : 'Motivo do erro'}</span><b>${motivos.map((m) => esc(m)).join('<br>') || 'Divergência entre a entrada e o XML.'}</b></div>
       </div></td></tr>`;
   };
   const linhas = [...inf.querySelectorAll('det')].map((det, indice) => {
@@ -189,6 +191,9 @@ td.n{text-align:right;white-space:nowrap}td.d small{display:block;color:#333;fon
 tr.destaque td{background:#f5f0dc;font-weight:700;font-size:8pt;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 tr.destaque td.d small{font-size:7pt;font-weight:700}
 tr.erro-entrada td{background:#fff7ed;border:2px solid #dc2626;padding:6px 8px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+tr.erro-entrada.observacao td{background:#f0fdf4;border-color:#16a34a}
+tr.erro-entrada.observacao .erro-titulo{color:#15803d}
+tr.erro-entrada.observacao .erro-grade span{color:#166534}
 .erro-titulo{color:#b91c1c;font-size:9pt;font-weight:800;margin-bottom:5px}
 .erro-grade{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;font-size:7.5pt;line-height:1.3}
 .erro-grade span{display:block;font-size:6pt;font-weight:700;text-transform:uppercase;color:#7f1d1d}

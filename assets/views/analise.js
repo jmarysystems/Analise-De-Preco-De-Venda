@@ -1,7 +1,7 @@
 // Análise de Alteração de Preço de Venda.
 import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261213c';
 import * as ui from '../ui.js?v=20261205i';
-import { montarDanfeHtml } from './danfe.js?v=20261220d';
+import { montarDanfeHtml } from './danfe.js?v=20261220o';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -2438,6 +2438,20 @@ export async function render(raiz, ctx) {
   // esse imposto ao custo e ele não está no XML/vNF. Nesse caso, com
   // item identificado, quantidade conferindo, custo = valor/qtd e
   // acréscimo de até 10% sobre o líquido, não é erro de entrada.
+  // Item UC (uso e consumo): o custo do CISSPoder vem com gross-up dos
+  // impostos não creditáveis sobre o líquido do XML — líquido/(1-9,25%)
+  // (PIS 1,65% + COFINS 7,60%, +10,19%) ou líquido/(1-29,25%) (ICMS
+  // 20% CE + PIS/COFINS, +41,34%), ex.: NF 4984682/0 Martins Loja 04,
+  // SKU 75754: 504,30/(1-0,2925) = 712,79, quantidade UN @ 15 = CD @ 15
+  // conferindo; na Loja 01 (NF 4984712) o mesmo item entrou só com
+  // PIS/COFINS: 336,20/(1-0,0925) = 370,47. A operação é interna
+  // (CE->CE, CFOP 5405, CST 60, ICMS ST já recolhido na origem,
+  // vICMSSTRet no XML), sem DIFAL/antecipação de entrada (só há em
+  // operação interestadual) e PIS/COFINS já estão embutidos no preço:
+  // o acréscimo é composição de custo do CISSPoder, não imposto
+  // recolhido na entrada nem erro de digitação. Batendo a fórmula
+  // exatamente, com item identificado, quantidade e custo conferindo,
+  // é XML OK com observação explicada na caixa do DANFE.
   // SKU derivado/partido que compartilha o item da nota (cortada, polpa,
   // frango inteiro/partido) confere pelo custo unitário. Transferência
   // entre lojas confere item+quantidade (o custo é o de reposição, não
@@ -2477,10 +2491,14 @@ export async function render(raiz, ctx) {
     const num = (el, nome) => Number(texto(el, nome)) || 0;
     const ide = tags(doc, 'ide')[0];
     const emit = tags(doc, 'emit')[0];
+    const dest = tags(doc, 'dest')[0];
     const chave = soDig(row.chave);
     const itens = tags(doc, 'det').map((det, indice) => {
       const prod = tags(det, 'prod')[0] || det;
       const imp = tags(det, 'imposto')[0];
+      const icmsEl = tags(imp, 'ICMS')[0]?.firstElementChild || null;
+      const pisEl = tags(imp, 'PIS')[0]?.firstElementChild || null;
+      const cofinsEl = tags(imp, 'COFINS')[0]?.firstElementChild || null;
       const vProd = num(prod, 'vProd');
       const comp = {
         vDesc: num(prod, 'vDesc'), vICMSDeson: num(imp, 'vICMSDeson'),
@@ -2489,6 +2507,12 @@ export async function render(raiz, ctx) {
         vII: num(imp, 'vII'), vFrete: num(prod, 'vFrete'),
         vSeg: num(prod, 'vSeg'), vOutro: num(prod, 'vOutro'),
         vICMS: num(imp, 'vICMS'), pICMS: num(imp, 'pICMS'),
+        cst: texto(icmsEl, 'CST') || texto(icmsEl, 'CSOSN'),
+        vBCSTRet: num(icmsEl, 'vBCSTRet'),
+        vICMSSTRet: num(icmsEl, 'vICMSSTRet'),
+        vPIS: num(pisEl, 'vPIS'), pPIS: num(pisEl, 'pPIS'),
+        vCOFINS: num(cofinsEl, 'vCOFINS'), pCOFINS: num(cofinsEl, 'pCOFINS'),
+        infAdProd: texto(det, 'infAdProd'),
       };
       const liquido = vProd - comp.vDesc - comp.vICMSDeson
         + comp.vICMSST + comp.vFCPST + comp.vIPI + comp.vIPIDevol
@@ -2529,6 +2553,8 @@ export async function render(raiz, ctx) {
       emitCnpj: soDig(texto(emit, 'CNPJ') || texto(emit, 'CPF'))
         || chave.slice(6, 20),
       emitNome: texto(emit, 'xNome'),
+      emitUF: texto(emit, 'UF'), destUF: texto(dest, 'UF'),
+      idDest: texto(ide, 'idDest'),
       serie: inteiroDe(texto(ide, 'serie')) || inteiroDe(chave.slice(22, 25)),
       nnf: inteiroDe(texto(ide, 'nNF')) || inteiroDe(chave.slice(25, 34)),
     };
@@ -2583,6 +2609,19 @@ export async function render(raiz, ctx) {
         + 'por código do fornecedor, EAN, valor, quantidade ou descrição.';
       return { texto: 'ERRO DE ENTRADA', classe: 'erro', nota, item: null,
         motivos: [motivo],
+        analise: {
+          tipo: 'IDENTIFICAÇÃO',
+          quantidade: `NÃO CONFERE — entrada ${qtd === null ? '—' : qtd} `
+            + `${l.embal_entrada || ''}, mas o item não foi identificado no XML `
+            + 'para confrontar a quantidade.',
+          custo: `NÃO CONFERE — valor da compra ${valor === null ? '—' : moeda(valor)}, `
+            + `custo atual ${moeda(custo)}, sem item do XML para confrontar.`,
+          impostos: nota.totais
+            ? `Cálculo de impostos da nota: produtos ${moeda(nota.totais.vProd)}, `
+              + `desconto ${moeda(nota.totais.vDesc)}, ICMS ST ${moeda(nota.totais.vST)}, `
+              + `IPI ${moeda(nota.totais.vIPI)}, total ${moeda(nota.totais.vNF)}.`
+            : '',
+        },
         detalhe: `${base} · item do SKU ${l.sku} não encontrado no XML `
           + `(${nota.itens.length} item(ns) na nota)` };
     }
@@ -2601,9 +2640,19 @@ export async function render(raiz, ctx) {
     const impostoEntrada = !!(escolhido.ident && escolhido.qok
       && acrescimo > tolValor && acrescimo <= Math.abs(it.liquido) * 0.10
       && custoConfereValor);
+    // UC: acréscimo que bate exatamente com o gross-up de impostos não
+    // creditáveis (PIS/COFINS 9,25% ou ICMS 20% + PIS/COFINS 29,25%)
+    // sobre o líquido é composição de custo do CISSPoder, não erro.
+    const uc = /^UC\b/i.test(String(l.descricao || '').trim());
+    const grossUpUc = (uc && escolhido.ident && escolhido.qok
+      && custoConfereValor && valor !== null && it.liquido > 0)
+      ? [{ aliq: 0.0925, rotulo: 'PIS 1,65% + COFINS 7,60%' },
+         { aliq: 0.2925, rotulo: 'ICMS 20% + PIS 1,65% + COFINS 7,60%' }]
+        .find((g) => Math.abs(valor - it.liquido / (1 - g.aliq)) <= tolValor) || null
+      : null;
     let ok;
     if (transferencia && escolhido.ident && escolhido.qok) ok = true;
-    else if (impostoEntrada) ok = true;
+    else if (impostoEntrada || grossUpUc) ok = true;
     else if (valor !== null && qtd !== null) {
       ok = (escolhido.vok && escolhido.qok)
         || (escolhido.vok && escolhido.cokEntrada)
@@ -2614,11 +2663,15 @@ export async function render(raiz, ctx) {
       + `${qtd === null ? '—' : qtd} ${l.embal_entrada || ''}, `
       + `${valor === null ? '—' : moeda(valor)}, custo ${moeda(custo)}`
       + (transferencia ? ' · transferência entre lojas (custo de reposição)' : '')
-      + (impostoEntrada
-        ? ` · acréscimo de ${moeda(acrescimo)} sobre o líquido do XML `
-          + `(${((acrescimo / it.liquido) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%), `
-          + 'compatível com imposto recolhido na entrada somado ao custo'
-        : '');
+      + (grossUpUc
+        ? ` · item UC: valor da compra = líquido do XML ÷ (1 − ${(grossUpUc.aliq * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%) `
+          + `(${grossUpUc.rotulo}), gross-up de impostos não creditáveis somado ao custo `
+          + 'pelo CISSPoder — quantidade confere, não é erro de entrada'
+        : impostoEntrada
+          ? ` · acréscimo de ${moeda(acrescimo)} sobre o líquido do XML `
+            + `(${((acrescimo / it.liquido) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%), `
+            + 'compatível com imposto recolhido na entrada somado ao custo'
+          : '');
     // Análises separadas de quantidade e de custo (caixa do DANFE): fica
     // claro se o erro é de quantidade, de custo ou dos dois.
     const qtdConvertida = it.qCom * (it.fator || 1);
@@ -2647,11 +2700,21 @@ export async function render(raiz, ctx) {
       + 'produtos − desconto − ICMS desonerado + ICMS ST + FCP ST + frete + seguro '
       + '+ outras despesas + II + IPI + IPI devolvido)'
       + (it.vICMS ? `; ICMS próprio destacado ${moeda(it.vICMS)}${it.pICMS ? ` (${fmtQtd(it.pICMS)}%)` : ''} já está dentro do valor do item, não soma de novo` : '')
+      + (it.cst ? `; CFOP ${it.cfop}, CST ${it.cst}` : '')
+      + (it.vICMSSTRet ? `; ICMS ST já recolhido anteriormente (CST 60): base ${moeda(it.vBCSTRet)}, `
+        + `ICMS ST retido ${moeda(it.vICMSSTRet)}, sem destaque de ICMS na nota` : '')
+      + (it.vPIS || it.vCOFINS ? `; PIS ${moeda(it.vPIS)}${it.pPIS ? ` (${fmtQtd(it.pPIS)}%)` : ''} e `
+        + `COFINS ${moeda(it.vCOFINS)}${it.pCOFINS ? ` (${fmtQtd(it.pCOFINS)}%)` : ''} do fornecedor, já embutidos no preço` : '')
+      + (nota.emitUF && nota.destUF ? `; operação ${nota.emitUF === nota.destUF
+          ? `interna (${nota.emitUF}→${nota.destUF}), sem DIFAL/antecipação de entrada (só há em operação interestadual)`
+          : `interestadual (${nota.emitUF}→${nota.destUF})`}` : '')
+      + (it.infAdProd ? `; observação do item no XML: "${it.infAdProd}"` : '')
       + (nota.totais ? `; na nota: produtos ${moeda(nota.totais.vProd)}, desconto ${moeda(nota.totais.vDesc)}, `
         + `ICMS ST ${moeda(nota.totais.vST)}, IPI ${moeda(nota.totais.vIPI)}, total ${moeda(nota.totais.vNF)}` : '')
       + '.';
     const custoXml = qtd ? it.liquido / qtd : 0;
-    const analiseCusto = ((escolhido.vok || impostoEntrada) && (escolhido.cokEntrada || impostoEntrada)
+    const analiseCusto = ((escolhido.vok || impostoEntrada || grossUpUc)
+      && (escolhido.cokEntrada || impostoEntrada || grossUpUc)
       ? 'CONFERE — ' : 'NÃO CONFERE — ')
       + `valor da compra na entrada ${valor === null ? '—' : moeda(valor)} × valor líquido do XML `
       + `${moeda(it.liquido)}`
@@ -2661,12 +2724,20 @@ export async function render(raiz, ctx) {
           + `${it.liquido ? `, ${((Math.abs(acrescimo) / Math.abs(it.liquido)) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%` : ''})`)
       + `; custo atual ${moeda(custo)} × custo pelo XML ${qtd ? `${moeda(custoXml)} (${moeda(it.liquido)} ÷ ${fmtQtd(qtd)})` : '—'}`
       + (custoConfereValor ? `; custo da entrada confere com o valor da compra (${moeda(valor)} ÷ ${fmtQtd(qtd)} = ${moeda(valor / qtd)})` : '')
-      + (impostoEntrada
-        ? '; o acréscimo é compatível com imposto recolhido na entrada (ICMS ST/antecipação) '
-          + 'somado ao custo pelo CISSPoder, que não consta no XML nem no total da nota — não é erro de entrada.'
-        : '.');
+      + (grossUpUc
+        ? `; o acréscimo bate exatamente com o gross-up de item UC (uso e consumo): `
+          + `${moeda(it.liquido)} ÷ (1 − ${(grossUpUc.aliq * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%) `
+          + `= ${moeda(it.liquido / (1 - grossUpUc.aliq))} (${grossUpUc.rotulo} não creditáveis somados ao custo `
+          + 'pelo CISSPoder). Não é imposto recolhido na entrada nem valor pago a mais ao fornecedor '
+          + '(o total da nota é o líquido do XML) e a quantidade confere — não é erro de entrada; '
+          + 'se o custo do UC não deve carregar esse gross-up, é a parametrização fiscal do produto no CISSPoder.'
+        : impostoEntrada
+          ? '; o acréscimo é compatível com imposto recolhido na entrada (ICMS ST/antecipação) '
+            + 'somado ao custo pelo CISSPoder, que não consta no XML nem no total da nota — não é erro de entrada.'
+          : '.');
     const analise = { quantidade: analiseQuantidade, custo: analiseCusto,
-      impostos: analiseImpostos, impostoEntrada };
+      impostos: analiseImpostos, impostoEntrada, grossUpUc: !!grossUpUc,
+      observacao: !!(grossUpUc || impostoEntrada) };
     if (ok) return { texto: 'XML OK', classe: 'ok', detalhe, nota, item: it, motivos: [], analise };
     const motivos = [];
     if (!escolhido.ident) {
@@ -4083,7 +4154,7 @@ export async function render(raiz, ctx) {
             destaque = { destaqueNItem: confronto.item.nItem || '',
               destaqueCProd: confronto.item.cProd || '' };
           }
-          if (confronto.texto === 'ERRO DE ENTRADA') {
+          if (confronto.texto === 'ERRO DE ENTRADA' || confronto.analise?.observacao) {
             const nota = confronto.nota;
             const it = confronto.item;
             destaque.erroEntrada = {
@@ -4102,7 +4173,13 @@ export async function render(raiz, ctx) {
                   + `CFOP ${it.cfop || '—'} · NCM ${it.ncm || '—'} · valor do item ${moeda(it.vProd)} · `
                   + `valor líquido ${moeda(it.liquido)}`
                 : 'Item correspondente não identificado no XML.',
-              motivos: confronto.motivos?.length ? confronto.motivos : [confronto.detalhe || 'Divergência entre a entrada e o XML.'],
+              titulo: confronto.texto === 'ERRO DE ENTRADA' ? '' : 'OBSERVAÇÃO — SEM ERRO DE ENTRADA',
+              motivos: confronto.motivos?.length ? confronto.motivos
+                : [confronto.analise?.grossUpUc
+                    ? 'Quantidade e custo conferem; a diferença para o XML é o gross-up de impostos do item UC somado ao custo pelo CISSPoder (ver análise do custo e cálculo de impostos acima).'
+                    : confronto.analise?.impostoEntrada
+                      ? 'Quantidade e custo conferem; a diferença para o XML é imposto recolhido na entrada somado ao custo (ver análise do custo e cálculo de impostos acima).'
+                      : confronto.detalhe || 'Divergência entre a entrada e o XML.'],
               tipo: confronto.analise?.tipo || '',
               quantidade: confronto.analise?.quantidade || '',
               custo: confronto.analise?.custo || '',
