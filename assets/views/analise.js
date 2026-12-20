@@ -201,10 +201,11 @@ function calcularSugestao(custo, margem) {
 }
 
 const CAMPOS_TEXTO = ['loja', 'cod_fornecedor', 'fornecedor', 'numero_nf',
-  'serie_nf', 'sku', 'descricao'];
+  'serie_nf', 'sku', 'descricao', 'embal_entrada'];
 
 const CAMPOS_NUMERO = ['custo_anterior', 'margem_lucro', 'custo_atual',
-  'custo_gerencial', 'preco_online', 'preco_offline'];
+  'custo_gerencial', 'preco_online', 'preco_offline', 'qtd_nf_entrada',
+  'valor_compra'];
 
 // Aba Regras: texto das regras 01 a 09 do NOVO PREÇO / SUGESTÃO DIFERENÇA
 // (documento de regras revisado em 15/12/2026).
@@ -3105,6 +3106,9 @@ export async function render(raiz, ctx) {
           ${campo('Custo gerencial', 'custo_gerencial', registro.custo_gerencial, 'number', 'step="0.0001"')}
           ${campo('Preço on-line', 'preco_online', registro.preco_online, 'number', 'step="0.01"')}
           ${campo('Preço off-line', 'preco_offline', registro.preco_offline, 'number', 'step="0.01"')}
+          ${campo('EMBALAGEM ENTRADA', 'embal_entrada', registro.embal_entrada, 'text', 'style="background:#f5f0dc"')}
+          ${campo('QTD NF ENTRADA', 'qtd_nf_entrada', registro.qtd_nf_entrada, 'number', 'step="0.001" style="background:#f5f0dc"')}
+          ${campo('VALOR DA COMPRA', 'valor_compra', registro.valor_compra, 'number', 'step="0.01" style="background:#f5f0dc"')}
         </div>
         <div class="sub" style="margin-top:8px">
           A <strong>margem praticada</strong> e a <strong>sugestão de preço</strong> são
