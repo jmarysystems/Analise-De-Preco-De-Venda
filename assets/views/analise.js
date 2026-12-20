@@ -2908,6 +2908,7 @@ export async function render(raiz, ctx) {
             <th>Descrição do Produto</th>
             <th>NFE<br>Entrada</th>
             <th>XML<br>Entrada</th>
+            <th class="num">XML</th>
             <th>CFOP</th>
             <th class="num">Novo<br>Preço</th>
             <th class="num estreita col-dif">Sugestão<br>Diferença</th>
@@ -2922,7 +2923,6 @@ export async function render(raiz, ctx) {
                         <th class="num">Preço<br>on-line</th>
             <th class="num">P. on-line<br>- cust. ant.</th>
             <th class="num">Diagnóstico</th>
-            <th class="num">XML</th>
             <th class="estreita col-nf">Nº NF</th>
             <th>Série</th>
             <th class="estreita col-cod">Cód.<br>Fornec.</th>
@@ -2967,6 +2967,7 @@ export async function render(raiz, ctx) {
               return item ? `${ui.esc(item.uCom || '—')} @ ${Number(item.qCom || 0)
                 .toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`
                 : '—'; })()}</td>
+            <td>${celulaXml(l)}</td>
             <td class="mono">${ui.esc(mapaXml.get(l.id)?.item?.cfop || '—')}</td>
             ${(() => {
               const fmt = (v) => (v === null ? '—' : moeda(v));
@@ -3002,7 +3003,6 @@ export async function render(raiz, ctx) {
                 : praticada < alvo
                   ? '<span class="diag alerta">Abaixo da margem alvo</span>'
                   : '<span class="diag ok">Margem adequada</span>'}</td>
-            <td>${celulaXml(l)}</td>
             <td class="mono estreita col-nf">${ui.esc(l.numero_nf || '—')}</td>
             <td class="mono">${ui.esc(l.serie_nf || '—')}</td>
             <td class="mono estreita col-cod">${ui.esc(l.cod_fornecedor || '—')}</td>
