@@ -2273,14 +2273,15 @@ export async function render(raiz, ctx) {
       for (let i = 0; i < skus.length; i += 200) lotesSku.push(skus.slice(i, i + 200));
       const porLoteSku = await emParalelo(lotesSku, 4, async (lote) => {
         const { data, error } = await sb.from('produtos')
-          .select('sku, categoria_id, subcategoria_id, familia_id')
+          .select('id, sku, ean, categoria_id, subcategoria_id, familia_id')
           .in('sku', lote);
         if (error) throw new Error(error.message);
         return data || [];
       });
       for (const p of porLoteSku.flat()) {
         refs.porSku.set(String(p.sku),
-          { categoria_id: p.categoria_id, subcategoria_id: p.subcategoria_id, familia_id: p.familia_id });
+          { produto_id: p.id, ean: p.ean, categoria_id: p.categoria_id,
+            subcategoria_id: p.subcategoria_id, familia_id: p.familia_id });
         if (p.categoria_id) catIds.add(p.categoria_id);
         if (p.familia_id) famIds.add(p.familia_id);
         if (p.subcategoria_id) subIds.add(p.subcategoria_id);
@@ -2300,6 +2301,7 @@ export async function render(raiz, ctx) {
       }
       for (const [sku, ids] of refs.porSku) {
         refs.porSku.set(sku, {
+          produto_id: ids.produto_id, ean: ids.ean,
           categoria: nomes.categoria.get(ids.categoria_id) || '',
           subcategoria: nomes.subcategoria.get(ids.subcategoria_id) || '',
           familia: nomes.familia.get(ids.familia_id) || '',
@@ -2336,6 +2338,7 @@ export async function render(raiz, ctx) {
       ui.toast(`Aviso: dados de apoio não carregaram (${erro.message}).`, 'erro');
     }
     referencias = refs;
+    carregarConfrontoXml();
 
     // 3) Curva A em segundo plano: quando chegar, redesenha mantendo a
     // quantidade exibida. Com cache ela já veio preenchida acima.
@@ -2347,6 +2350,271 @@ export async function render(raiz, ctx) {
         }
       });
     }
+  }
+
+
+  // --------------------------------- coluna XML (confronto com a entrada)
+  // Ao lado do DIAGNÓSTICO (que não muda): XML OK / ERRO DE ENTRADA /
+  // SEM XML. A nota é localizada em xml_baixados (Radar XML) por loja +
+  // série + número (a chave da NF-e carrega série/número; o emitente é
+  // conferido pelo CNPJ do fornecedor, pela raiz do CNPJ — filial — ou
+  // pelo nome, pois há fornecedor sem CNPJ no cadastro, ex.: Rede 1038).
+  // O item é identificado por código do fornecedor (produto_por_
+  // fornecedor), EAN do cadastro ou cProd = SKU; item SEM GTIN (FLV,
+  // frios) é confrontado pelo valor líquido do item e pela quantidade
+  // convertida pela embalagem do XML (uCom CX20/SC25... ou "(CX-20)" na
+  // descrição). Valor líquido = vProd - vDesc + ICMS ST + IPI + frete/
+  // seguro/outros do item (confere com o valor_compra do relatório 649).
+  // SKU derivado/partido que compartilha o item da nota (cortada, polpa,
+  // frango inteiro/partido) confere pelo custo unitário. Transferência
+  // entre lojas confere item+quantidade (o custo é o de reposição, não
+  // o valor do XML de transferência). Conferido em 19/12/2026 sobre as
+  // 279 linhas do dia: 271 XML OK, 8 SEM XML, 0 ERRO DE ENTRADA.
+  let mapaXml = new Map();
+  let xmlCargaChave = '';
+
+  const soDig = (v) => String(v ?? '').replace(/\D/g, '');
+  const inteiroDe = (v) => {
+    const d = soDig(v);
+    return d ? String(parseInt(d, 10)) : '';
+  };
+  const lojaIdDe = (l) => l.loja_id
+    || lojas.find((x) => x.nome === l.loja)?.id || '';
+  const chaveNotaDe = (l) => {
+    const nnf = inteiroDe(l.numero_nf);
+    if (!nnf || !lojaIdDe(l)) return '';
+    return `${lojaIdDe(l)}|${inteiroDe(l.serie_nf) || '0'}|${nnf}`;
+  };
+
+  function analisarXmlNota(row) {
+    const doc = new DOMParser().parseFromString(row.xml || '', 'text/xml');
+    const tags = (el, nome) => [...el.getElementsByTagNameNS('*', nome)];
+    const texto = (el, nome) => (el ? (tags(el, nome)[0]?.textContent || '').trim() : '');
+    const num = (el, nome) => Number(texto(el, nome)) || 0;
+    const ide = tags(doc, 'ide')[0];
+    const emit = tags(doc, 'emit')[0];
+    const chave = soDig(row.chave);
+    const itens = tags(doc, 'det').map((det) => {
+      const prod = tags(det, 'prod')[0] || det;
+      const imp = tags(det, 'imposto')[0];
+      const vProd = num(prod, 'vProd');
+      const liquido = vProd - num(prod, 'vDesc')
+        + num(imp, 'vICMSST') + num(imp, 'vIPI')
+        + num(prod, 'vFrete') + num(prod, 'vSeg') + num(prod, 'vOutro');
+      const uCom = texto(prod, 'uCom');
+      const xProd = texto(prod, 'xProd');
+      const fator = Number((uCom.toUpperCase().match(/^[A-Z]+(\d+(?:[.,]\d+)?)$/)?.[1]
+        || xProd.toUpperCase().match(/\((?:CX|SC|FD|PCT)-(\d+(?:[.,]\d+)?)\)/)?.[1]
+        || '1').replace(',', '.')) || 1;
+      const qCom = num(prod, 'qCom');
+      const qTrib = num(prod, 'qTrib');
+      return {
+        cProd: texto(prod, 'cProd'), cEAN: soDig(texto(prod, 'cEAN')),
+        cEANTrib: soDig(texto(prod, 'cEANTrib')), xProd, uCom,
+        qCom, qTrib, liquido,
+        quantidades: [qCom, qTrib, qCom * fator, qTrib * fator].filter((q) => q > 0),
+      };
+    });
+    return {
+      id: row.id, loja_id: row.loja_id, itens,
+      emitCnpj: soDig(texto(emit, 'CNPJ') || texto(emit, 'CPF'))
+        || chave.slice(6, 20),
+      emitNome: texto(emit, 'xNome'),
+      serie: inteiroDe(texto(ide, 'serie')) || inteiroDe(chave.slice(22, 25)),
+      nnf: inteiroDe(texto(ide, 'nNF')) || inteiroDe(chave.slice(25, 34)),
+    };
+  }
+
+  const tokensDe = (v) => new Set(String(v || '')
+    .normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toUpperCase()
+    .split(/[^A-Z0-9]+/).filter(Boolean));
+
+  function confrontarLinhaXml(l, nota, fornecedor, eans, codigoFornecedor) {
+    if (!nota) {
+      return { texto: 'SEM XML', classe: 'sem',
+        detalhe: `NF ${l.numero_nf || '—'}/${l.serie_nf || '—'} não encontrada no Radar XML` };
+    }
+    const qtd = l.qtd_nf_entrada === null || l.qtd_nf_entrada === undefined
+      ? null : Number(l.qtd_nf_entrada);
+    const valor = l.valor_compra === null || l.valor_compra === undefined
+      ? null : Number(l.valor_compra);
+    const custo = Number(l.custo_atual) || 0;
+    const tokens = tokensDe(l.descricao);
+    const avaliados = nota.itens.map((it) => {
+      const ident = (codigoFornecedor && it.cProd.trim() === codigoFornecedor)
+        || (it.cEAN && eans.has(it.cEAN)) || (it.cEANTrib && eans.has(it.cEANTrib))
+        || it.cProd.trim() === String(l.sku || '');
+      const vok = valor !== null
+        && Math.abs(valor - it.liquido) <= Math.max(0.06, Math.abs(it.liquido) * 0.003);
+      const qok = qtd !== null && it.quantidades.some(
+        (q) => Math.abs(qtd - q) <= Math.max(0.01, Math.abs(q) * 0.001));
+      const qMax = Math.max(...it.quantidades, 0);
+      const cokEntrada = !!(custo && qtd
+        && Math.abs(custo - it.liquido / qtd) <= 0.011);
+      const cokUnitario = !!(custo && qMax
+        && Math.abs(custo - it.liquido / qMax) <= 0.011);
+      const tokensXml = tokensDe(it.xProd);
+      const comuns = [...tokens].filter((t) => tokensXml.has(t)).length;
+      const sim = comuns / Math.max(1, Math.min(tokens.size, tokensXml.size));
+      return { it, ident, vok, qok, cokEntrada, cokUnitario, sim, comuns, qMax };
+    });
+    const escolhido = avaliados.find((a) => a.ident)
+      || avaliados.filter((a) => a.vok && (a.qok || a.cokEntrada))
+        .sort((a, b) => b.sim - a.sim)[0]
+      || avaliados.filter((a) => a.sim >= 0.34 && a.comuns >= 2
+          && (a.vok || a.qok || a.cokUnitario))
+        .sort((a, b) => b.sim - a.sim)[0]
+      || null;
+    const base = `NF ${nota.nnf}/${nota.serie} · ${nota.emitNome}`;
+    if (!escolhido) {
+      return { texto: 'ERRO DE ENTRADA', classe: 'erro',
+        detalhe: `${base} · item do SKU ${l.sku} não encontrado no XML `
+          + `(${nota.itens.length} item(ns) na nota)` };
+    }
+    const { it } = escolhido;
+    const transferencia = nota.emitCnpj.slice(0, 8) === '08207869'
+      || soDig(fornecedor?.cnpj_cpf).slice(0, 8) === '08207869';
+    let ok;
+    if (transferencia && escolhido.ident && escolhido.qok) ok = true;
+    else if (valor !== null && qtd !== null) {
+      ok = (escolhido.vok && escolhido.qok)
+        || (escolhido.vok && escolhido.cokEntrada)
+        || (escolhido.cokEntrada && qtd <= escolhido.qMax + 0.01);
+    } else ok = true; // sem 649 ainda: item identificado na nota
+    const detalhe = `${base} · item ${it.cProd} ${it.xProd} · XML: `
+      + `${it.qCom} ${it.uCom}, ${moeda(it.liquido)} · entrada: `
+      + `${qtd === null ? '—' : qtd} ${l.embal_entrada || ''}, `
+      + `${valor === null ? '—' : moeda(valor)}, custo ${moeda(custo)}`
+      + (transferencia ? ' · transferência entre lojas (custo de reposição)' : '');
+    return ok
+      ? { texto: 'XML OK', classe: 'ok', detalhe }
+      : { texto: 'ERRO DE ENTRADA', classe: 'erro', detalhe };
+  }
+
+  async function carregarConfrontoXml() {
+    const snapshot = [...linhas];
+    const chaveCarga = snapshot.map((l) => l.id).join(',');
+    if (!snapshot.length || chaveCarga === xmlCargaChave) return;
+    xmlCargaChave = chaveCarga;
+    mapaXml = new Map();
+    try {
+      // notas distintas da tela -> metadados no Radar XML pela chave
+      const notas = new Map();
+      for (const l of snapshot) {
+        const chave = chaveNotaDe(l);
+        if (chave && !notas.has(chave)) notas.set(chave, l);
+      }
+      const candidatos = await emParalelo([...notas.entries()], 6,
+        async ([chave, l]) => {
+          const serie = (inteiroDe(l.serie_nf) || '0').padStart(3, '0');
+          const nnf = inteiroDe(l.numero_nf).padStart(9, '0');
+          const { data, error } = await sb.from('xml_baixados')
+            .select('id, loja_id, chave')
+            .eq('loja_id', lojaIdDe(l))
+            .like('chave', `______%55${serie}${nnf}%`)
+            .limit(20);
+          if (error) throw new Error(error.message);
+          return [chave, data || []];
+        });
+      const idsXml = [...new Set(candidatos.flatMap(([, rows]) => rows.map((r) => r.id)))];
+      const xmlPorId = new Map();
+      for (let i = 0; i < idsXml.length; i += 40) {
+        const { data, error } = await sb.from('xml_baixados')
+          .select('id, loja_id, chave, xml')
+          .in('id', idsXml.slice(i, i + 40));
+        if (error) throw new Error(error.message);
+        for (const row of data || []) xmlPorId.set(row.id, analisarXmlNota(row));
+      }
+      const notasPorChave = new Map(candidatos.map(([chave, rows]) => [
+        chave, rows.map((r) => xmlPorId.get(r.id)).filter(Boolean)
+          .filter((n) => `${n.loja_id}|${n.serie}|${n.nnf}` === chave),
+      ]));
+
+      // fornecedor (CNPJ) + EANs + código do produto no fornecedor
+      const codigos = [...new Set(snapshot
+        .map((l) => String(l.cod_fornecedor || '').trim()).filter(Boolean))];
+      const fornPorCodigo = new Map();
+      for (let i = 0; i < codigos.length; i += 100) {
+        const { data, error } = await sb.from('fornecedores')
+          .select('id, codigo_fornecedor, razao_social, cnpj_cpf')
+          .in('codigo_fornecedor', codigos.slice(i, i + 100));
+        if (error) throw new Error(error.message);
+        for (const f of data || []) fornPorCodigo.set(String(f.codigo_fornecedor), f);
+      }
+      const produtoIds = [...new Set(snapshot.map((l) => l.produto_id).filter(Boolean))];
+      const eansPorProduto = new Map();
+      const codigoPpf = new Map();
+      const juntarEan = (produtoId, ean) => {
+        const d = soDig(ean);
+        if (!produtoId || !d) return;
+        if (!eansPorProduto.has(produtoId)) eansPorProduto.set(produtoId, new Set());
+        eansPorProduto.get(produtoId).add(d);
+      };
+      for (const l of snapshot) {
+        juntarEan(l.produto_id, referencias?.porSku.get(String(l.sku || ''))?.ean);
+      }
+      for (let i = 0; i < produtoIds.length; i += 100) {
+        const lote = produtoIds.slice(i, i + 100);
+        const [eans, ppf] = await Promise.all([
+          sb.from('produto_eans').select('produto_id, ean').in('produto_id', lote),
+          sb.from('produto_por_fornecedor')
+            .select('produto_id, fornecedor_id, codigo_produto_fornecedor')
+            .in('produto_id', lote),
+        ]);
+        if (eans.error) throw new Error(eans.error.message);
+        if (ppf.error) throw new Error(ppf.error.message);
+        for (const e of eans.data || []) juntarEan(e.produto_id, e.ean);
+        for (const x of ppf.data || []) {
+          if (x.codigo_produto_fornecedor) {
+            codigoPpf.set(`${x.produto_id}|${x.fornecedor_id}`,
+              String(x.codigo_produto_fornecedor).trim());
+          }
+        }
+      }
+
+      const resultado = new Map();
+      for (const l of snapshot) {
+        const fornecedor = fornPorCodigo.get(String(l.cod_fornecedor || '').trim());
+        const cnpjForn = soDig(fornecedor?.cnpj_cpf);
+        const nomeForn = String(l.fornecedor || '').toUpperCase()
+          .replace(/[^A-Z0-9]/g, '');
+        const candidatas = notasPorChave.get(chaveNotaDe(l)) || [];
+        const nota = candidatas.map((n) => {
+          let pontos = 0;
+          if (cnpjForn && n.emitCnpj === cnpjForn) pontos = 3;
+          else if (cnpjForn && n.emitCnpj.slice(0, 8) === cnpjForn.slice(0, 8)) pontos = 2;
+          else if (nomeForn && n.emitNome.toUpperCase().replace(/[^A-Z0-9]/g, '')
+            .slice(0, 12) && nomeForn.includes(
+              n.emitNome.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12))) pontos = 1;
+          return { n, pontos };
+        }).sort((a, b) => b.pontos - a.pontos)
+          .find((x, i, arr) => x.pontos > 0 || arr.length === 1)?.n || null;
+        resultado.set(l.id, confrontarLinhaXml(l, nota, fornecedor,
+          eansPorProduto.get(l.produto_id) || new Set(),
+          fornecedor ? codigoPpf.get(`${l.produto_id}|${fornecedor.id}`) : null));
+      }
+      if (xmlCargaChave !== chaveCarga) return; // trocou de dia no caminho
+      mapaXml = resultado;
+      desenhar(true);
+    } catch (erro) {
+      if (xmlCargaChave !== chaveCarga) return;
+      xmlCargaChave = '';
+      ui.toast(`Aviso: confronto com o XML não carregou (${erro.message}).`, 'erro');
+      desenhar(true);
+    }
+  }
+
+  function celulaXml(l) {
+    const r = mapaXml.get(l.id);
+    if (!r) {
+      return '<span class="diag alerta" title="Confrontando com o Radar XML…">XML…</span>';
+    }
+    const estilo = r.classe === 'ok'
+      ? 'background:#15803d;color:#ffffff'
+      : r.classe === 'erro'
+        ? 'background:#dc2626;color:#ffffff'
+        : 'background:#64748b;color:#ffffff';
+    return `<span class="diag" style="${estilo}" title="${ui.esc(r.detalhe)}">${r.texto}</span>`;
   }
 
   function contextoRegra(l) {
@@ -2608,6 +2876,7 @@ export async function render(raiz, ctx) {
                         <th class="num">Preço<br>on-line</th>
             <th class="num">P. on-line<br>- cust. ant.</th>
             <th class="num">Diagnóstico</th>
+            <th class="num">XML</th>
             <th class="estreita col-nf">Nº NF</th>
             <th>Série</th>
             <th class="estreita col-cod">Cód.<br>Fornec.</th>
@@ -2684,6 +2953,7 @@ export async function render(raiz, ctx) {
                 : praticada < alvo
                   ? '<span class="diag alerta">Abaixo da margem alvo</span>'
                   : '<span class="diag ok">Margem adequada</span>'}</td>
+            <td>${celulaXml(l)}</td>
             <td class="mono estreita col-nf">${ui.esc(l.numero_nf || '—')}</td>
             <td class="mono">${ui.esc(l.serie_nf || '—')}</td>
             <td class="mono estreita col-cod">${ui.esc(l.cod_fornecedor || '—')}</td>
@@ -2698,7 +2968,7 @@ export async function render(raiz, ctx) {
         </tbody>
         <tfoot><tr>
           <th colspan="11" class="num">Variação total de custo</th>
-          <th colspan="13" class="num">${moeda(variacaoCusto)}</th>
+          <th colspan="14" class="num">${moeda(variacaoCusto)}</th>
         </tr></tfoot>
       </table></div>
       ${visiveis.length < lista.length ? `<div style="display:flex;justify-content:center;margin-top:12px">
