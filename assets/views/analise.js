@@ -616,6 +616,7 @@ export async function render(raiz, ctx) {
   // servidor e impressão/exportação usam a lista filtrada completa.
   const PAGINA = 100;
   let exibidas = PAGINA;
+  let linhaClicadaId = null; // Editar/Excluir do topo só com linha clicada
 
   raiz.innerHTML = `
     <div class="abas-filtro" role="tablist" style="margin-bottom:16px">
@@ -721,6 +722,8 @@ export async function render(raiz, ctx) {
       <div class="cartao-topo">
         <h2>Análise de alteração de preço</h2>
         <div class="linha-acoes">
+          ${podeEditar ? '<button type="button" class="botao-pequeno" id="editar-selecionada" hidden>Editar</button>' : ''}
+          ${podeEditar && podeExcluir ? '<button type="button" class="botao-pequeno botao-perigo" id="excluir-selecionada" hidden>Excluir</button>' : ''}
           <span class="sub" id="resumo"></span>
           ${podeEditar ? '<button type="button" class="botao-pequeno" id="adicionar">Adicionar linha</button>' : ''}
           ${podeEditar ? '<button type="button" class="botao-pequeno" id="importar">Importar lista</button>' : ''}
@@ -888,6 +891,27 @@ export async function render(raiz, ctx) {
 
   const alvo = raiz.querySelector('#tabela');
   const resumo = raiz.querySelector('#resumo');
+  function atualizarBotoesSelecionada() {
+    const mostrar = !!linhaClicadaId;
+    const be = raiz.querySelector('#editar-selecionada');
+    const bx = raiz.querySelector('#excluir-selecionada');
+    if (be) be.hidden = !mostrar;
+    if (bx) bx.hidden = !mostrar;
+  }
+  raiz.querySelector('#editar-selecionada')?.addEventListener('click', () => {
+    const l = linhas.find((x) => x.id === linhaClicadaId);
+    if (l) abrirFormulario(l);
+  });
+  raiz.querySelector('#excluir-selecionada')?.addEventListener('click', async () => {
+    if (!linhaClicadaId || !window.confirm('Excluir esta linha?')) return;
+    try {
+      await excluir('preco_analises', linhaClicadaId);
+      linhaClicadaId = null;
+      atualizarBotoesSelecionada();
+      ui.toast('Linha excluída.');
+      await carregar();
+    } catch (erro) { ui.toast(erro.message, 'erro'); }
+  });
   const campoSku = raiz.querySelector('#filtro-sku');
   const campoDescricao = raiz.querySelector('#filtro-descricao');
   const campoFornecedor = raiz.querySelector('#filtro-fornecedor');
@@ -2849,6 +2873,8 @@ export async function render(raiz, ctx) {
     if (!manterExibidas) exibidas = PAGINA;
     const lista = filtradas();
     const visiveis = lista.slice(0, exibidas);
+    if (linhaClicadaId && !visiveis.some((l) => l.id === linhaClicadaId)) linhaClicadaId = null;
+    atualizarBotoesSelecionada();
     resumo.textContent = `${ui.num(lista.length, 0)} linha(s)`;
 
     if (!lista.length) {
@@ -2895,7 +2921,6 @@ export async function render(raiz, ctx) {
             <th>Série</th>
             <th class="estreita col-cod">Cód.<br>Fornec.</th>
             <th>Descrição fornecedor</th>
-            <th></th>
           </tr>
         </thead>
         <tbody>
@@ -2909,7 +2934,7 @@ export async function render(raiz, ctx) {
             const prejuizo = praticada < 0 ? atual - preco : 0;
             const np = calcularNovoPreco(l, anterior, atual, contextoRegra(l));
 
-            return `<tr class="${l.marcado ? 'linha-marcada' : ''}"
+            return `<tr class="${l.marcado ? 'linha-marcada' : ''}${l.id === linhaClicadaId ? ' linha-selecionada' : ''}"${l.id === linhaClicadaId ? ' style="outline:2px solid #2563eb;outline-offset:-2px"' : ''}
               data-id="${ui.esc(l.id || '')}"
               data-produto="${ui.esc(l.produto_id || '')}"
               data-loja="${ui.esc(l.loja_id || '')}"
@@ -2972,17 +2997,12 @@ export async function render(raiz, ctx) {
             <td class="mono">${ui.esc(l.serie_nf || '—')}</td>
             <td class="mono estreita col-cod">${ui.esc(l.cod_fornecedor || '—')}</td>
             <td>${ui.esc(l.fornecedor || '—')}</td>
-            <td class="acoes">${podeEditar
-              ? `<button type="button" class="botao-pequeno" data-editar="${ui.esc(l.id)}">Editar</button>
-                 ${podeExcluir ? `<button type="button" class="botao-pequeno botao-perigo"
-                   data-excluir="${ui.esc(l.id)}">Excluir</button>` : ''}`
-              : ''}</td>
           </tr>`;
           }).join('')}
         </tbody>
         <tfoot><tr>
           <th colspan="11" class="num">Variação total de custo</th>
-          <th colspan="14" class="num">${moeda(variacaoCusto)}</th>
+          <th colspan="13" class="num">${moeda(variacaoCusto)}</th>
         </tr></tfoot>
       </table></div>
       ${visiveis.length < lista.length ? `<div style="display:flex;justify-content:center;margin-top:12px">
@@ -3774,6 +3794,8 @@ export async function render(raiz, ctx) {
           outra.style.outline = '';
         }
         tr.classList.add('linha-selecionada');
+        linhaClicadaId = tr.dataset.id || null;
+        atualizarBotoesSelecionada();
         tr.style.outline = '2px solid #2563eb';
         tr.style.outlineOffset = '-2px';
         mostrarHistoricoRodape(tr);
@@ -3858,22 +3880,6 @@ export async function render(raiz, ctx) {
       });
     }
 
-    for (const b of alvo.querySelectorAll('[data-editar]')) {
-      b.addEventListener('click', () => {
-        const l = linhas.find((x) => x.id === b.dataset.editar);
-        if (l) abrirFormulario(l);
-      });
-    }
-    for (const b of alvo.querySelectorAll('[data-excluir]')) {
-      b.addEventListener('click', async () => {
-        if (!window.confirm('Excluir esta linha?')) return;
-        try {
-          await excluir('preco_analises', b.dataset.excluir);
-          ui.toast('Linha excluída.');
-          await carregar();
-        } catch (erro) { ui.toast(erro.message, 'erro'); }
-      });
-    }
   }
 
   // ---------------------------------------------------------------- importar
