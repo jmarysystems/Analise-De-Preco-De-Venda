@@ -1,7 +1,7 @@
 // Análise de Alteração de Preço de Venda.
 import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261213c';
 import * as ui from '../ui.js?v=20261205i';
-import { montarDanfeHtml } from './danfe.js?v=20261220s';
+import { montarDanfeHtml } from './danfe.js?v=20261220t';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -1094,7 +1094,7 @@ export async function render(raiz, ctx) {
     painelWeb.classList.toggle('oculto', aba !== 'web');
     painelCcg.classList.toggle('oculto', aba !== 'ccg');
     if (aba === 'compra-venda') gerarDadosGeraisSePendente();
-    if (aba === 'nfe') ajustarAlturaFrame(raiz.querySelector('#nfe-frame'), '.folha');
+    if (aba === 'nfe') aplicarZoomNfe(raiz.querySelector('#nfe-frame'));
     if (aba === 'bonificacoes') desenharBonificacoes();
     if (aba === 'erros-entradas') desenharErrosEntradas();
     if (aba === 'web') carregarWebSePendente();
@@ -4352,6 +4352,37 @@ export async function render(raiz, ctx) {
     } catch { /* mantém a altura padrão */ }
   }
 
+  // Zoom do DANFE (aba Nfe): mantém o nível escolhido ao trocar de linha.
+  const ZOOMS_NFE = [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+  let nfeZoom = 1;
+
+  function aplicarZoomNfe(frame) {
+    try {
+      const folhaNfe = frame?.contentDocument?.querySelector('.folha');
+      if (!folhaNfe) return;
+      folhaNfe.style.zoom = String(nfeZoom);
+      // com zoom, a folha mantém a largura A4 (senão o texto seria reflowado, não ampliado)
+      folhaNfe.style.maxWidth = nfeZoom === 1 ? '' : 'none';
+      const rotulo = raiz.querySelector('#nfe-zoom-valor');
+      if (rotulo) rotulo.textContent = `${Math.round(nfeZoom * 100)}%`;
+      if (frame.offsetParent === null) return; // aba oculta: refaz ao abrir
+      const rolagem = frame.parentElement;
+      const largura = Math.ceil(folhaNfe.getBoundingClientRect().width) + 48;
+      frame.style.width = `${Math.max(rolagem.clientWidth, largura)}px`;
+      ajustarAlturaFrame(frame, '.folha');
+    } catch { /* mantém o tamanho atual */ }
+  }
+
+  function mudarZoomNfe(sentido) {
+    let i = ZOOMS_NFE.findIndex((z) => z >= nfeZoom - 1e-9);
+    if (i < 0) i = ZOOMS_NFE.length - 1;
+    if (sentido === 0) nfeZoom = 1;
+    else {
+      nfeZoom = ZOOMS_NFE[Math.min(Math.max(i + sentido, 0), ZOOMS_NFE.length - 1)];
+    }
+    aplicarZoomNfe(raiz.querySelector('#nfe-frame'));
+  }
+
   function nfeMensagem(texto, erro = false) {
     const alvoNfe = raiz.querySelector('#nfe-conteudo');
     const acoes = raiz.querySelector('#nfe-acoes');
@@ -4493,14 +4524,22 @@ export async function render(raiz, ctx) {
       alvoNfe.className = '';
       alvoNfe.innerHTML = `<div class="sub" style="margin-bottom:10px">${dadosNota}<br>`
         + `XML localizado por: ${ui.esc(achou.criterios.join(', '))} · chave ${ui.esc(achou.registro.chave)}</div>`
-        + '<iframe id="nfe-frame" title="DANFE" style="width:100%;height:900px;border:1px solid #e2e8f0;'
-        + 'border-radius:12px;background:#e5e7eb"></iframe>';
+        + '<div id="nfe-rolagem" style="overflow-x:auto"><iframe id="nfe-frame" title="DANFE" '
+        + 'style="width:100%;height:900px;border:1px solid #e2e8f0;border-radius:12px;background:#e5e7eb">'
+        + '</iframe></div>';
       const frame = alvoNfe.querySelector('#nfe-frame');
-      frame.addEventListener('load', () => ajustarAlturaFrame(frame, '.folha'));
+      frame.addEventListener('load', () => aplicarZoomNfe(frame));
       frame.srcdoc = htmlFrame;
-      acoes.innerHTML = `<button type="button" class="botao-pequeno" id="nfe-abrir">Abrir em nova aba</button>
+      acoes.innerHTML = `<span style="display:inline-flex;gap:4px;align-items:center">
+        <button type="button" class="botao-pequeno" id="nfe-zoom-menos" title="Diminuir zoom" aria-label="Diminuir zoom">−</button>
+        <button type="button" class="botao-pequeno" id="nfe-zoom-valor" title="Voltar para 100%" style="min-width:56px">${Math.round(nfeZoom * 100)}%</button>
+        <button type="button" class="botao-pequeno" id="nfe-zoom-mais" title="Aumentar zoom" aria-label="Aumentar zoom">+</button></span>
+        <button type="button" class="botao-pequeno" id="nfe-abrir">Abrir em nova aba</button>
         <button type="button" class="botao-pequeno" id="nfe-imprimir">Imprimir / PDF</button>
         <button type="button" class="botao-pequeno" id="nfe-xml">Baixar XML</button>`;
+      acoes.querySelector('#nfe-zoom-menos').addEventListener('click', () => mudarZoomNfe(-1));
+      acoes.querySelector('#nfe-zoom-mais').addEventListener('click', () => mudarZoomNfe(1));
+      acoes.querySelector('#nfe-zoom-valor').addEventListener('click', () => mudarZoomNfe(0));
       acoes.querySelector('#nfe-abrir').addEventListener('click', () => {
         const url = URL.createObjectURL(new Blob([nfeHtml], { type: 'text/html;charset=utf-8' }));
         window.open(url, '_blank');

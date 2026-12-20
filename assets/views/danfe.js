@@ -203,7 +203,7 @@ thead{display:table-header-group}tr{break-inside:avoid}
 .dup{display:inline-flex;gap:10px;border:1px solid #000;padding:2px 6px;margin:2px 4px 2px 0}
 .adic{min-height:70px;font-size:7.5pt;white-space:pre-wrap}
 .marca{position:absolute;inset:40% 0 auto;text-align:center;font-size:48pt;color:rgba(220,0,0,.15);transform:rotate(-20deg);pointer-events:none}
-@media print{body{background:#fff}.barra{display:none}.folha{box-shadow:none;margin:0;padding:0;width:auto}}
+@media print{body{background:#fff}.barra{display:none}.folha{box-shadow:none;margin:0;padding:0;width:auto;zoom:1!important}}
 </style></head><body>
 ${barra ? `<div class="barra"><b>DANFE · NF-e ${esc(nNF)}</b>
 <button onclick="window.print()">Imprimir / salvar PDF</button></div>` : ''}
