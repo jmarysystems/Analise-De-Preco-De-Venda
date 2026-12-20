@@ -1,7 +1,7 @@
 // Análise de Alteração de Preço de Venda.
 import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261213c';
 import * as ui from '../ui.js?v=20261205i';
-import { montarDanfeHtml } from './danfe.js?v=20261220c';
+import { montarDanfeHtml } from './danfe.js?v=20261220d';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -2510,7 +2510,11 @@ export async function render(raiz, ctx) {
       || null;
     const base = `NF ${nota.nnf}/${nota.serie} · ${nota.emitNome}`;
     if (!escolhido) {
+      const motivo = `Item do SKU ${l.sku} (${l.descricao || 'sem descrição'}) `
+        + `não foi identificado entre os ${nota.itens.length} item(ns) do XML `
+        + 'por código do fornecedor, EAN, valor, quantidade ou descrição.';
       return { texto: 'ERRO DE ENTRADA', classe: 'erro', nota, item: null,
+        motivos: [motivo],
         detalhe: `${base} · item do SKU ${l.sku} não encontrado no XML `
           + `(${nota.itens.length} item(ns) na nota)` };
     }
@@ -2529,9 +2533,38 @@ export async function render(raiz, ctx) {
       + `${qtd === null ? '—' : qtd} ${l.embal_entrada || ''}, `
       + `${valor === null ? '—' : moeda(valor)}, custo ${moeda(custo)}`
       + (transferencia ? ' · transferência entre lojas (custo de reposição)' : '');
-    return ok
-      ? { texto: 'XML OK', classe: 'ok', detalhe, nota, item: it }
-      : { texto: 'ERRO DE ENTRADA', classe: 'erro', detalhe, nota, item: it };
+    if (ok) return { texto: 'XML OK', classe: 'ok', detalhe, nota, item: it, motivos: [] };
+    const fmtQtd = (v) => Number(v).toLocaleString('pt-BR',
+      { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+    const motivos = [];
+    if (!escolhido.ident) {
+      motivos.push('O item foi localizado por semelhança de descrição/valor, '
+        + 'mas o código do fornecedor e o EAN não conferem com o cadastro do SKU.');
+    }
+    if (valor !== null && !escolhido.vok) {
+      motivos.push(`Valor da compra na entrada (${moeda(valor)}) difere do valor `
+        + `líquido do item no XML (${moeda(it.liquido)}): diferença de `
+        + `${moeda(Math.abs(valor - it.liquido))}.`);
+    }
+    if (qtd !== null && !escolhido.qok && qtd > escolhido.qMax + 0.01) {
+      motivos.push(`Quantidade da entrada (${fmtQtd(qtd)} ${l.embal_entrada || ''}) `
+        + `não confere com o XML (${fmtQtd(it.qCom)} ${it.uCom}`
+        + `${escolhido.qMax > it.qCom ? `, equivalente a ${fmtQtd(escolhido.qMax)} na embalagem convertida` : ''}).`);
+    }
+    if (custo && qtd && !escolhido.cokEntrada && !escolhido.cokUnitario) {
+      motivos.push(`Custo atual da entrada (${moeda(custo)}) difere do custo `
+        + `calculado pelo XML (${moeda(it.liquido / qtd)} = ${moeda(it.liquido)} `
+        + `÷ ${fmtQtd(qtd)}).`);
+    }
+    if (transferencia && escolhido.ident && !escolhido.qok) {
+      motivos.push('É transferência entre lojas, mas a quantidade da entrada '
+        + 'não confere com a quantidade do item no XML.');
+    }
+    if (!motivos.length) {
+      motivos.push('A combinação de quantidade, valor da compra e custo atual '
+        + 'da entrada não confere com o item correspondente do XML.');
+    }
+    return { texto: 'ERRO DE ENTRADA', classe: 'erro', detalhe, nota, item: it, motivos };
   }
 
   async function carregarConfrontoXml() {
@@ -3654,9 +3687,33 @@ export async function render(raiz, ctx) {
       try {
         const confronto = await dadosXmlDaLinha(linha);
         if (meuToken !== nfeToken) return;
-        if (confronto?.item && confronto.nota?.chave === soDig(achou.registro.chave)) {
-          destaque = { destaqueNItem: confronto.item.nItem || '',
-            destaqueCProd: confronto.item.cProd || '' };
+        if (confronto?.nota?.chave === soDig(achou.registro.chave)) {
+          if (confronto.item) {
+            destaque = { destaqueNItem: confronto.item.nItem || '',
+              destaqueCProd: confronto.item.cProd || '' };
+          }
+          if (confronto.texto === 'ERRO DE ENTRADA') {
+            const nota = confronto.nota;
+            const it = confronto.item;
+            destaque.erroEntrada = {
+              nota: `NF ${nota.nnf || linha.numero_nf || '—'} · série ${nota.serie || linha.serie_nf || '—'}`
+                + ` · chave ${nota.chave || achou.registro.chave || '—'}`,
+              fornecedor: `${linha.cod_fornecedor || '—'} - ${nota.emitNome || linha.fornecedor || '—'}`
+                + `${nota.emitCnpj ? ` · CNPJ/CPF ${nota.emitCnpj}` : ''}`
+                + `${nota.natOp ? ` · ${nota.natOp}` : ''}`,
+              loja: `${linha.loja || '—'}${linha.data ? ` · entrada em ${String(linha.data).slice(0, 10).split('-').reverse().join('/')}` : ''}`,
+              entrada: `SKU ${linha.sku || '—'} - ${linha.descricao || '—'} · `
+                + `${linha.embal_entrada || '—'} @ ${linha.qtd_nf_entrada ?? '—'} · `
+                + `valor da compra ${linha.valor_compra == null ? '—' : moeda(linha.valor_compra)} · `
+                + `custo atual ${moeda(linha.custo_atual)}`,
+              xml: it
+                ? `código ${it.cProd || '—'} - ${it.xProd || '—'} · ${it.uCom || '—'} @ ${it.qCom} · `
+                  + `CFOP ${it.cfop || '—'} · NCM ${it.ncm || '—'} · valor do item ${moeda(it.vProd)} · `
+                  + `valor líquido ${moeda(it.liquido)}`
+                : 'Item correspondente não identificado no XML.',
+              motivos: confronto.motivos?.length ? confronto.motivos : [confronto.detalhe || 'Divergência entre a entrada e o XML.'],
+            };
+          }
         }
       } catch { /* sem destaque: DANFE sai como antes */ }
       nfeHtml = montarDanfeHtml(doc.xml, { barra: true, ...destaque });
