@@ -954,6 +954,7 @@ export async function render(raiz, ctx) {
     painelWeb.classList.toggle('oculto', aba !== 'web');
     painelCcg.classList.toggle('oculto', aba !== 'ccg');
     if (aba === 'compra-venda') gerarDadosGeraisSePendente();
+    if (aba === 'nfe') ajustarAlturaFrame(raiz.querySelector('#nfe-frame'), '.folha');
     if (aba === 'web') carregarWebSePendente();
     if (aba === 'ccg') carregarCcgSePendente();
     // A seta só faz sentido na aba Análise de Preço (onde ficam os filtros).
@@ -3359,6 +3360,17 @@ export async function render(raiz, ctx) {
     .filter((w) => w.length >= 4 && !['LTDA', 'COMERCIO', 'COMERCIAL', 'PRODUTOS', 'ALIMENTICIOS',
       'DISTRIBUIDORA', 'INDUSTRIA', 'EIRELI'].includes(w)));
 
+  // Ajusta o quadro (iframe) à altura do conteúdo. Se o quadro estiver oculto
+  // (aba fechada), não dá para medir: fica a altura padrão e a medida é refeita
+  // quando a aba é aberta.
+  function ajustarAlturaFrame(frame, seletor) {
+    try {
+      const alvoFrame = frame?.contentDocument?.querySelector(seletor);
+      if (!alvoFrame || frame.offsetParent === null) return;
+      frame.style.height = `${Math.max(700, Math.ceil(alvoFrame.getBoundingClientRect().height) + 40)}px`;
+    } catch { /* mantém a altura padrão */ }
+  }
+
   function nfeMensagem(texto, erro = false) {
     const alvoNfe = raiz.querySelector('#nfe-conteudo');
     const acoes = raiz.querySelector('#nfe-acoes');
@@ -3457,10 +3469,7 @@ export async function render(raiz, ctx) {
         + '<iframe id="nfe-frame" title="DANFE" style="width:100%;height:900px;border:1px solid #e2e8f0;'
         + 'border-radius:12px;background:#e5e7eb"></iframe>';
       const frame = alvoNfe.querySelector('#nfe-frame');
-      frame.addEventListener('load', () => {
-        try { frame.style.height = `${frame.contentDocument.documentElement.scrollHeight + 8}px`; }
-        catch { /* mantém a altura padrão */ }
-      });
+      frame.addEventListener('load', () => ajustarAlturaFrame(frame, '.folha'));
       frame.srcdoc = htmlFrame;
       acoes.innerHTML = `<button type="button" class="botao-pequeno" id="nfe-abrir">Abrir em nova aba</button>
         <button type="button" class="botao-pequeno" id="nfe-imprimir">Imprimir / PDF</button>
@@ -3519,10 +3528,7 @@ export async function render(raiz, ctx) {
       alvoDg.innerHTML = '<iframe id="dg-frame" title="Dados Gerais" '
         + 'style="width:100%;height:900px;border:1px solid #e2e8f0;border-radius:12px;background:#f1f5f9"></iframe>';
       const frame = alvoDg.querySelector('#dg-frame');
-      frame.addEventListener('load', () => {
-        try { frame.style.height = `${frame.contentDocument.documentElement.scrollHeight + 8}px`; }
-        catch { /* mantém a altura padrão */ }
-      });
+      frame.addEventListener('load', () => ajustarAlturaFrame(frame, '.pag'));
       frame.srcdoc = dgHtml;
       acoes.innerHTML = `<button type="button" class="botao-pequeno" id="dg-abrir">Abrir em nova aba</button>
         <button type="button" class="botao-pequeno" id="dg-imprimir">Imprimir / PDF</button>`;
