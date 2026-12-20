@@ -1674,9 +1674,8 @@ export async function render(raiz, ctx) {
 
   function ccgXmlConsulta(gtin, cnpj) {
     const g = ccgDigitos(gtin).padStart(14, '0');
+    // consGTIN_v1.00: só <GTIN> (CNPJ vai no certificado).
     return `<consGTIN xmlns="http://www.portalfiscal.inf.br/nfe" versao="1.00">`
-      + `<tpAmb>1</tpAmb><verAplic>JMarySystems</verAplic>`
-      + (cnpj ? `<CNPJ>${ccgDigitos(cnpj)}</CNPJ>` : '')
       + `<GTIN>${g}</GTIN></consGTIN>`;
   }
 
