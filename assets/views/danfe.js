@@ -76,7 +76,7 @@ function barrasSvg(chave) {
     + `shape-rendering="crispEdges" fill="#000" role="img" aria-label="Código de barras da chave de acesso">${rects}</svg>`;
 }
 
-export function montarDanfeHtml(textoXml, { barra = true, destaqueNItem = '', destaqueCProd = '', erroEntrada = null } = {}) {
+export function montarDanfeHtml(textoXml, { barra = true, destaqueNItem = '', destaqueNItens = null, destaqueCProd = '', erroEntrada = null } = {}) {
   const limpo = textoXml.replace(/\sxmlns(:\w+)?="[^"]*"/g, '');
   const doc = new DOMParser().parseFromString(limpo, 'application/xml');
   if (doc.querySelector('parsererror')) throw new Error('XML inválido: não foi possível ler a NF-e.');
@@ -106,6 +106,8 @@ export function montarDanfeHtml(textoXml, { barra = true, destaqueNItem = '', de
   // Linha do produto clicado na Análise: bege, negrito e fonte um pouco
   // maior. Identifica pelo nItem do XML; sem nItem, pelo cProd (1ª ocorrência).
   let destaqueUsado = false;
+  const nItensDestaque = new Set((destaqueNItens?.length
+    ? destaqueNItens : [destaqueNItem]).filter(Boolean).map(String));
   let erroEntradaUsado = false;
   const caixaErroEntrada = () => {
     if (!erroEntrada || erroEntradaUsado) return '';
@@ -157,10 +159,14 @@ export function montarDanfeHtml(textoXml, { barra = true, destaqueNItem = '', de
     const cst = t(icms, 'CST') || t(icms, 'CSOSN');
     const adProd = t(det, 'infAdProd');
     const nItem = det.getAttribute('nItem') || String(indice + 1);
-    const destaque = !destaqueUsado && ((destaqueNItem && nItem === String(destaqueNItem))
-      || (!destaqueNItem && destaqueCProd && t(p, 'cProd') === String(destaqueCProd)));
+    // Itens somados do mesmo SKU: destaca todas as linhas; a caixa de
+    // erro/observação entra só acima da primeira delas.
+    const destaque = nItensDestaque.size
+      ? nItensDestaque.has(nItem)
+      : !destaqueUsado && destaqueCProd && t(p, 'cProd') === String(destaqueCProd);
+    const caixa = destaque && !destaqueUsado ? caixaErroEntrada() : '';
     if (destaque) destaqueUsado = true;
-    return `${destaque ? caixaErroEntrada() : ''}<tr${destaque ? ' class="destaque"' : ''}><td>${esc(t(p, 'cProd'))}</td>`
+    return `${caixa}<tr${destaque ? ' class="destaque"' : ''}><td>${esc(t(p, 'cProd'))}</td>`
       + `<td class="d">${esc(t(p, 'xProd'))}${adProd ? `<small>${esc(adProd)}</small>` : ''}</td>`
       + `<td>${esc(t(p, 'NCM'))}</td><td>${t(icms, 'orig')}${cst}</td><td>${esc(t(p, 'CFOP'))}</td>`
       + `<td>${esc(t(p, 'uCom'))}</td><td class="n">${qtd(t(p, 'qCom'))}</td>`

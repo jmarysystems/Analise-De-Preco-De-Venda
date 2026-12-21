@@ -1,7 +1,7 @@
 // Análise de Alteração de Preço de Venda.
 import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261213c';
 import * as ui from '../ui.js?v=20261205i';
-import { montarDanfeHtml } from './danfe.js?v=20261220u';
+import { montarDanfeHtml } from './danfe.js?v=20261220v';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -2740,8 +2740,11 @@ export async function render(raiz, ctx) {
       ? null : Number(l.valor_compra);
     const custo = Number(l.custo_atual) || 0;
     const tokens = tokensDe(l.descricao);
+    const codigosFornecedor = new Set((Array.isArray(codigoFornecedor)
+      ? codigoFornecedor : [codigoFornecedor]).filter(Boolean)
+      .map((c) => String(c).trim()));
     const avaliados = nota.itens.map((it) => {
-      const ident = (codigoFornecedor && it.cProd.trim() === codigoFornecedor)
+      const ident = codigosFornecedor.has(it.cProd.trim())
         || (it.cEAN && eans.has(it.cEAN)) || (it.cEANTrib && eans.has(it.cEANTrib))
         || it.cProd.trim() === String(l.sku || '');
       const vok = valor !== null
@@ -2758,8 +2761,107 @@ export async function render(raiz, ctx) {
       const sim = comuns / Math.max(1, Math.min(tokens.size, tokensXml.size));
       return { it, ident, vok, qok, cokEntrada, cokUnitario, sim, comuns, qMax };
     });
-    const escolhido = avaliados.filter((a) => a.ident)
-        .sort((a, b) => ((b.vok + b.qok + b.cokEntrada) - (a.vok + a.qok + a.cokEntrada))
+    // Entrada que junta dois ou mais itens do XML do mesmo SKU numa
+    // linha só (ex.: Kinder Joy NF 2524417: 96 UN cód. 13340 + 3 CR =
+    // 72 UN cód. 6166 = entrada 168 UN): soma quantidade convertida e
+    // líquido dos itens antes de confrontar. Âncora é um item
+    // identificado (código do fornecedor/EAN/SKU); os demais entram se
+    // identificados ou se o custo unitário do item bate com o custo da
+    // entrada e a descrição compartilha ao menos 2 termos (o 6166 não
+    // tem vínculo em Produto por Fornecedor — a tabela só aceita um
+    // código por produto+fornecedor). Subconjuntos disputam pelo mesmo
+    // placar do item único, então venda+bonificação do mesmo SKU com
+    // entrada só da venda continua conferindo pelo item único.
+    const candidatos = [...avaliados];
+    const pool = avaliados.filter((a) => a.ident
+      || (a.comuns >= 2 && custo > 0 && a.it.quantidades.some((q) =>
+        q > 0 && (qtd === null || q <= qtd + 0.01)
+        && Math.abs(custo - a.it.liquido / q) <= 0.011)));
+    if (pool.some((a) => a.ident) && pool.length >= 2) {
+      const soma = (itens, campo) => itens.reduce((t, it) => t + (Number(it[campo]) || 0), 0);
+      const unico = (itens, campo) => [...new Set(itens.map((it) => it[campo]).filter(Boolean))];
+      const agregar = (grupo, qtds) => {
+        const itens = grupo.map((a) => a.it);
+        const qAgg = qtds.reduce((t, q) => t + q, 0);
+        const vProd = soma(itens, 'vProd');
+        const liquido = soma(itens, 'liquido');
+        const vBC = soma(itens, 'vBC');
+        const vICMS = soma(itens, 'vICMS');
+        const vIPI = soma(itens, 'vIPI');
+        const basePis = vProd - soma(itens, 'vDesc');
+        const it = {
+          nItem: itens[0].nItem, nItens: itens.map((x) => x.nItem),
+          cProd: itens.map((x) => x.cProd).join(' + '),
+          cEAN: '', cEANTrib: '',
+          xProd: itens.map((x) => x.xProd).join(' + '),
+          uCom: l.embal_entrada || unico(itens, 'uCom').join('/'),
+          uTrib: l.embal_entrada || unico(itens, 'uTrib').join('/'),
+          qCom: qAgg, qTrib: qAgg, fator: 1, pesoEmbalagem: null,
+          quantidades: [qAgg],
+          ncm: unico(itens, 'ncm').join(' + '),
+          cfop: unico(itens, 'cfop').join(' + '),
+          cst: unico(itens, 'cst').join(' + '),
+          vUnCom: qAgg ? vProd / qAgg : 0, vProd, liquido,
+          vDesc: soma(itens, 'vDesc'), vICMSDeson: soma(itens, 'vICMSDeson'),
+          vICMSST: soma(itens, 'vICMSST'), vFCPST: soma(itens, 'vFCPST'),
+          vIPI, pIPI: basePis > 0 ? vIPI / basePis * 100 : 0,
+          vIPIDevol: soma(itens, 'vIPIDevol'), vII: soma(itens, 'vII'),
+          vFrete: soma(itens, 'vFrete'), vSeg: soma(itens, 'vSeg'),
+          vOutro: soma(itens, 'vOutro'), vBC, vICMS,
+          pICMS: vBC > 0 ? vICMS / vBC * 100 : 0,
+          vBCSTRet: soma(itens, 'vBCSTRet'),
+          vICMSSTRet: soma(itens, 'vICMSSTRet'),
+          vPIS: soma(itens, 'vPIS'),
+          pPIS: basePis > 0 ? soma(itens, 'vPIS') / basePis * 100 : 0,
+          vCOFINS: soma(itens, 'vCOFINS'),
+          pCOFINS: basePis > 0 ? soma(itens, 'vCOFINS') / basePis * 100 : 0,
+          infAdProd: unico(itens, 'infAdProd').join(' | '),
+          itensAgrupados: itens.map((x, i) => ({ cProd: x.cProd,
+            xProd: x.xProd, qtdConvertida: qtds[i], uCom: x.uCom,
+            qCom: x.qCom, liquido: x.liquido })),
+        };
+        return { it, ident: true,
+          vok: valor !== null
+            && Math.abs(valor - liquido) <= Math.max(0.06, Math.abs(liquido) * 0.003),
+          qok: qtd !== null
+            && Math.abs(qtd - qAgg) <= Math.max(0.01, Math.abs(qAgg) * 0.001),
+          cokEntrada: !!(custo && qtd && Math.abs(custo - liquido / qtd) <= 0.011),
+          cokUnitario: !!(custo && qAgg && Math.abs(custo - liquido / qAgg) <= 0.011),
+          sim: Math.max(...grupo.map((a) => a.sim)),
+          comuns: Math.max(...grupo.map((a) => a.comuns)), qMax: qAgg };
+      };
+      const poolLimitado = pool.length <= 8 ? pool
+        : [...pool.filter((a) => a.ident),
+           ...pool.filter((a) => !a.ident)
+             .sort((a, b) => b.sim - a.sim)].slice(0, 8);
+      for (let mascara = 1; mascara < (1 << poolLimitado.length); mascara++) {
+        const grupo = poolLimitado.filter((_, i) => mascara & (1 << i));
+        if (grupo.length < 2 || !grupo.some((a) => a.ident)) continue;
+        // combinação de quantidades convertidas que melhor fecha com a
+        // entrada (cada item pode ter qCom/qTrib/fator/peso)
+        let combos = [[]];
+        for (const a of grupo) {
+          const alternativas = [...new Set(a.it.quantidades
+            .map((q) => Math.round(q * 10000) / 10000))];
+          combos = combos.flatMap((c) => alternativas.map((q) => [...c, q]))
+            .slice(0, 256);
+        }
+        const melhor = combos.map((qtds) => agregar(grupo, qtds))
+          .sort((a, b) => ((b.vok + b.qok + b.cokEntrada)
+              - (a.vok + a.qok + a.cokEntrada))
+            || Math.abs((qtd ?? a.qMax) - a.qMax)
+              - Math.abs((qtd ?? b.qMax) - b.qMax))[0];
+        if (melhor) candidatos.push(melhor);
+      }
+    }
+    const placar = (a) => a.vok + a.qok + a.cokEntrada;
+    const escolhido = candidatos.filter((a) => a.ident)
+        .sort((a, b) => (placar(b) - placar(a))
+          || Math.abs((valor ?? a.it.liquido) - a.it.liquido)
+            - Math.abs((valor ?? b.it.liquido) - b.it.liquido)
+          || Math.abs((qtd ?? a.qMax) - a.qMax)
+            - Math.abs((qtd ?? b.qMax) - b.qMax)
+          || (a.it.itensAgrupados?.length || 1) - (b.it.itensAgrupados?.length || 1)
           || (b.sim - a.sim))[0]
       || avaliados.filter((a) => a.vok && (a.qok || a.cokEntrada))
         .sort((a, b) => b.sim - a.sim)[0]
@@ -2839,6 +2941,11 @@ export async function render(raiz, ctx) {
       + `${it.qCom} ${it.uCom}, ${moeda(it.liquido)} · entrada: `
       + `${qtd === null ? '—' : qtd} ${l.embal_entrada || ''}, `
       + `${valor === null ? '—' : moeda(valor)}, custo ${moeda(custo)}`
+      + (it.itensAgrupados
+        ? ` · soma de ${it.itensAgrupados.length} itens do XML do mesmo SKU (`
+          + it.itensAgrupados.map((x) => `${x.cProd}: ${x.qtdConvertida} ${l.embal_entrada || ''}`).join(' + ')
+          + ') juntados numa linha de entrada'
+        : '')
       + (transferencia ? ' · transferência entre lojas (custo de reposição)' : '')
       + (grossUpUc
         ? ` · item UC: valor da compra = líquido do XML ÷ (1 − ${(grossUpUc.aliq * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%) `
@@ -2866,6 +2973,9 @@ export async function render(raiz, ctx) {
           : it.qTrib && it.qTrib !== it.qCom
             ? ` (quantidade tributável ${fmtQtd(it.qTrib)} ${it.uTrib || ''})`
             : '')
+      + (it.itensAgrupados
+        ? ` (soma dos itens ${it.itensAgrupados.map((x) => `${x.cProd} (${fmtQtd(x.qtdConvertida)} ${l.embal_entrada || ''})`).join(' + ')} do XML, mesmo SKU)`
+        : '')
       + (escolhido.qok ? '.' : qtd !== null && qtd <= escolhido.qMax + 0.01
         ? '; quantidade menor que a do item (SKU derivado/partido só confere se o custo unitário bater).'
         : '; quantidade da entrada maior que a do item no XML.');
@@ -3050,8 +3160,9 @@ export async function render(raiz, ctx) {
         for (const e of eans.data || []) juntarEan(e.produto_id, e.ean);
         for (const x of ppf.data || []) {
           if (x.codigo_produto_fornecedor) {
-            codigoPpf.set(`${x.produto_id}|${x.fornecedor_id}`,
-              String(x.codigo_produto_fornecedor).trim());
+            const chavePpf = `${x.produto_id}|${x.fornecedor_id}`;
+            if (!codigoPpf.has(chavePpf)) codigoPpf.set(chavePpf, []);
+            codigoPpf.get(chavePpf).push(String(x.codigo_produto_fornecedor).trim());
           }
         }
       }
@@ -3777,7 +3888,8 @@ export async function render(raiz, ctx) {
     }
     const daAnalise = linhas.filter((l) =>
       String(l.data || '').slice(0, 10) === dataFiltro
-      && ['5910', '6910'].includes(String(mapaXml.get(l.id)?.item?.cfop || '').trim()));
+      && String(mapaXml.get(l.id)?.item?.cfop || '').split(' + ')
+        .some((cf) => ['5910', '6910'].includes(cf.trim())));
     const lista = [...daAnalise, ...bonifListaSintetica].sort((a, b) =>
       String(a.loja).localeCompare(String(b.loja))
       || (Number(a.cod_fornecedor) || 0) - (Number(b.cod_fornecedor) || 0)
@@ -3881,12 +3993,12 @@ export async function render(raiz, ctx) {
         sb.from('produto_eans').select('ean').eq('produto_id', produtoId),
         fornecedor
           ? sb.from('produto_por_fornecedor').select('codigo_produto_fornecedor')
-            .eq('produto_id', produtoId).eq('fornecedor_id', fornecedor.id).limit(1)
+            .eq('produto_id', produtoId).eq('fornecedor_id', fornecedor.id)
           : Promise.resolve({ data: [] }),
       ]);
       for (const e of eansResp.data || []) eans.add(soDig(e.ean));
-      codigoFornecedor = ppfResp.data?.[0]?.codigo_produto_fornecedor
-        ? String(ppfResp.data[0].codigo_produto_fornecedor).trim() : null;
+      codigoFornecedor = (ppfResp.data || [])
+        .map((x) => String(x.codigo_produto_fornecedor || '').trim()).filter(Boolean);
     }
     return confrontarLinhaXml(l, nota, fornecedor, eans, codigoFornecedor);
   }
@@ -4515,6 +4627,7 @@ export async function render(raiz, ctx) {
         if (confronto?.nota?.chave === soDig(achou.registro.chave)) {
           if (confronto.item) {
             destaque = { destaqueNItem: confronto.item.nItem || '',
+              destaqueNItens: confronto.item.nItens || null,
               destaqueCProd: confronto.item.cProd || '' };
           }
           if (confronto.texto === 'ERRO DE ENTRADA' || confronto.analise?.observacao) {
