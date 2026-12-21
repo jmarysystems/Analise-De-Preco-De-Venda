@@ -2655,7 +2655,7 @@ export async function render(raiz, ctx) {
         + comp.vII + comp.vFrete + comp.vSeg + comp.vOutro;
       const uCom = texto(prod, 'uCom');
       const xProd = texto(prod, 'xProd');
-      const { fator, pesoEmbalagem } = fatorEmbalagemXml(uCom, xProd);
+      const { fator, pesoEmbalagem, pesoUnitario } = fatorEmbalagemXml(uCom, xProd);
       const qCom = num(prod, 'qCom');
       const qTrib = num(prod, 'qTrib');
       return {
@@ -2668,7 +2668,8 @@ export async function render(raiz, ctx) {
         // qTrib já pode vir convertida (ex.: PAC 50, qTrib 500 UN):
         // só a qCom é multiplicada pelo fator/peso da embalagem.
         quantidades: [qCom, qTrib, qCom * fator,
-          ...(pesoEmbalagem ? [qCom * pesoEmbalagem] : [])]
+          ...(pesoEmbalagem ? [qCom * pesoEmbalagem] : []),
+          ...(pesoUnitario ? [qCom / pesoUnitario] : [])]
           .filter((q) => q > 0),
       };
     });
@@ -2726,7 +2727,17 @@ export async function render(raiz, ctx) {
           || x.match(/\b(?:CX|SC|FD|PCT)\s*[-/ ]\s*(\d+(?:[.,]\d+)?)\b/)?.[1]);
       }
     }
-    return { fator: fator || 1, pesoEmbalagem };
+    // Peso unitario solto na descricao (ex.: "MANTEIGA DE 200G" = 0,2 kg/un):
+    // permite converter a quantidade em KG do XML para a unidade de entrada
+    // (UN): 12 KG / 0,2 kg = 60 UN. So vale quando a uCom e de peso.
+    const pesoUnitario = (() => {
+      if (!/^(KG|QUILO|QUILOS)$/.test(u)) return null;
+      const m = x.match(/(?:^|\s)(\d+(?:[.,]\d+)?)\s*(KG|GR|G)(?=\s|$|\))/);
+      if (!m) return null;
+      const q = numBR(m[1]);
+      return m[2] === 'KG' ? q : q / 1000;
+    })();
+    return { fator: fator || 1, pesoEmbalagem, pesoUnitario };
   }
 
   function confrontarLinhaXml(l, nota, fornecedor, eans, codigoFornecedor) {
