@@ -1,7 +1,7 @@
 // Análise de Alteração de Preço de Venda.
 import { sb, listar, criar, atualizar, excluir } from '../api.js?v=20261213c';
 import * as ui from '../ui.js?v=20261205i';
-import { montarDanfeHtml } from './danfe.js?v=20261220v';
+import { montarDanfeHtml } from './danfe.js?v=20261220w';
 
 const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
@@ -2704,7 +2704,7 @@ export async function render(raiz, ctx) {
 
   // Fator de conversão da embalagem do XML p/ a unidade da entrada:
   // uCom CX20/SC25, "(CX-20)", "Cx20kg"/"Cx15kg" (kg por caixa) e
-  // "56x360g"/"20x500g"/"12x1kg" (unidades por caixa; pesoEmbalagem é
+  // "56x360g"/"24x20GR"/"20x500g"/"12x1kg" (unidades por caixa; pesoEmbalagem é
   // o peso total da caixa em kg, p/ SKU lançado em KG). Sem padrão
   // reconhecido, fator 1 (só qCom/qTrib confrontam).
   function fatorEmbalagemXml(uCom, xProd) {
@@ -2715,11 +2715,11 @@ export async function render(raiz, ctx) {
       || x.match(/\((?:CX|SC|FD|PCT)-(\d+(?:[.,]\d+)?)\)/)?.[1]);
     let pesoEmbalagem = null;
     if (!fator) {
-      const multi = x.match(/(\d+(?:[.,]\d+)?)\s*X\s*(\d+(?:[.,]\d+)?)\s*(KG|G|ML|L|UN)\b/);
+      const multi = x.match(/(\d+(?:[.,]\d+)?)\s*X\s*(\d+(?:[.,]\d+)?)\s*(KG|GR|G|ML|L|UN)\b/);
       if (multi) {
         fator = numBR(multi[1]);
         const q = numBR(multi[2]);
-        if (multi[3] === 'G' || multi[3] === 'ML') pesoEmbalagem = fator * q / 1000;
+        if (multi[3] === 'G' || multi[3] === 'GR' || multi[3] === 'ML') pesoEmbalagem = fator * q / 1000;
         else if (multi[3] === 'KG' || multi[3] === 'L') pesoEmbalagem = fator * q;
       } else {
         fator = numBR(x.match(/\b(?:CX|SC|FD|PCT|CAIXA)\s*[-/ ]?\s*(\d+(?:[.,]\d+)?)\s*KG\b/)?.[1]
