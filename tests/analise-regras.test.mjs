@@ -117,6 +117,10 @@ assert.deepEqual(Object.values(fatorEmbalagemXml('CX', 'FF Coxinha Asa Temp Resf
   [15, null]);
 assert.deepEqual(Object.values(fatorEmbalagemXml('CX', 'Ling Calabresa 360g Gostosinha 56x360g')),
   [56, 20.16]);
+// "GR" (não só "G"): 3 CR de 24 un. — sem isso o fator caía no
+// fallback "CX 3" e o item 6166 ficava fora da soma do mesmo SKU
+assert.deepEqual(Object.values(fatorEmbalagemXml('CR',
+  'KINDER JOY LUI T1X24 20GR CX 3X24X20GR QTD. 1.00 CX')), [24, 0.48]);
 assert.deepEqual(Object.values(fatorEmbalagemXml('CX20', 'PRODUTO')), [20, null]);
 assert.deepEqual(Object.values(fatorEmbalagemXml('UN', 'PRODUTO 500G')), [1, null]);
 
@@ -219,6 +223,24 @@ assert.deepEqual(c.item.nItens, ['2', '4']);
 assert.match(c.analise.quantidade, /^CONFERE/);
 assert.match(c.analise.quantidade, /soma dos itens 13340 \(96,00 UN\) \+ 6166 \(72,00 UN\)/);
 assert.match(c.analise.custo, /^CONFERE/);
+// NF 2524422/1 Loja 03: mesma entrada 168 UN, mas a nota também tem
+// o 13341 (LEI, outro SKU, 96 UN) — a soma certa é 13340 + 6166,
+// não 13340 + 13341 (192 UN). Quantidades derivadas do fator real.
+const qtdsDe = (it) => [it.qCom, it.qTrib,
+  it.qCom * fatorEmbalagemXml(it.uCom, it.xProd).fator];
+const itemKinder13341 = { ...itemKinder13340, nItem: '3', cProd: '13341',
+  xProd: 'KINDER JOY LEI T1X8 20GR CX 96X20GR QTD. 1.00 CX' };
+c = confrontarLinhaXml({ ...linhaKinder, numero_nf: '2524422',
+    valor_compra: 1193.81 },
+  nota([{ ...itemKinder6166, nItem: '1', quantidades: qtdsDe(itemKinder6166) },
+        { ...itemKinder13340, quantidades: qtdsDe(itemKinder13340) },
+        { ...itemKinder13341, quantidades: qtdsDe(itemKinder13341) }],
+    { nnf: '2524422', serie: '1',
+      emitNome: 'EMPRESA BRASILEIRA DE DISTRIBUICAO LTDA',
+      emitCnpj: '05402904001210' }), null, new Set(), '13340');
+assert.equal(c.texto, 'XML OK');
+assert.equal(c.item.cProd, '6166 + 13340');
+assert.match(c.analise.quantidade, /^CONFERE/);
 // Entrada só do item 13340 (Loja 01): não soma o 6166
 c = confrontarLinhaXml({ ...linhaKinder, qtd_nf_entrada: 96,
     valor_compra: 682.18 }, notaKinder, null, new Set(), '13340');
