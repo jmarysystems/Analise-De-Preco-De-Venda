@@ -2915,7 +2915,24 @@ export async function render(raiz, ctx) {
     // Imposto recolhido na entrada (ICMS ST/antecipação do destinatário)
     // entra no custo do CISSPoder, mas não no XML/vNF: acréscimo sobre o
     // líquido com quantidade e custo internamente conferindo não é erro.
-    const impostoEntrada = !!(escolhido.ident && escolhido.qok
+    // O CISSPoder calcula parte dos tributos por conta própria (IPI, ICMS ST) e
+    // pode lançar o valor sem o desconto/ICMS desonerado: o custo da entrada
+    // fica ENTRE o preço sem impostos e o líquido do XML (ou até o valor bruto
+    // do item). Divergência dentro dessa faixa, com item identificado,
+    // quantidade e custo da entrada conferindo, vem desses componentes do XML
+    // (igual em todos os itens da nota, ex.: NF 8064 Isoquímica, IPI lançado a
+    // ~90%: -0,32%), não de digitação. Fora da faixa continua sendo erro.
+    const impostosXml = (it.vICMSST || 0) + (it.vFCPST || 0) + (it.vIPI || 0)
+      + (it.vIPIDevol || 0) + (it.vII || 0);
+    const abatimentoXml = (it.vDesc || 0) + (it.vICMSDeson || 0);
+    const baseComponentes = !!(escolhido.ident && escolhido.qok && custoConfereValor
+      && valor !== null);
+    const parcialImpostos = baseComponentes && impostosXml > 0
+      && Math.abs(acrescimo) > tolValor
+      && valor >= it.liquido - impostosXml - tolValor && valor < it.liquido;
+    const semAbatimento = baseComponentes && abatimentoXml > 0
+      && acrescimo > tolValor && acrescimo <= abatimentoXml + tolValor;
+    const impostoEntrada = !!(escolhido.ident && escolhido.qok && !semAbatimento
       && acrescimo > tolValor && acrescimo <= Math.abs(it.liquido) * 0.10
       && custoConfereValor);
     // UC: acréscimo que bate exatamente com o gross-up de impostos não
@@ -2942,7 +2959,7 @@ export async function render(raiz, ctx) {
       : null;
     let ok;
     if (transferencia && escolhido.ident && escolhido.qok) ok = true;
-    else if (impostoEntrada || grossUpUc) ok = true;
+    else if (impostoEntrada || grossUpUc || parcialImpostos || semAbatimento) ok = true;
     else if (valor !== null && qtd !== null) {
       ok = (escolhido.vok && escolhido.qok)
         || (escolhido.vok && escolhido.cokEntrada)
@@ -2962,7 +2979,12 @@ export async function render(raiz, ctx) {
         ? ` · item UC: valor da compra = líquido do XML ÷ (1 − ${(grossUpUc.aliq * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%) `
           + `(${grossUpUc.rotulo}), gross-up de impostos não creditáveis somado ao custo `
           + 'pelo CISSPoder — quantidade confere, não é erro de entrada'
-        : impostoEntrada
+        : parcialImpostos
+          ? ` · valor da compra ${moeda(valor)} entre o preço sem impostos e o líquido do XML: `
+            + 'o CISSPoder somou só parte dos tributos do XML (cálculo do ERP)'
+          : semAbatimento
+            ? ` · valor da compra ${moeda(valor)} sem o desconto/ICMS desonerado de ${moeda(abatimentoXml)} do XML`
+            : impostoEntrada
           ? ` · acréscimo de ${moeda(acrescimo)} sobre o líquido do XML `
             + `(${((acrescimo / it.liquido) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%), `
             + 'compatível com imposto recolhido na entrada somado ao custo'
@@ -3037,8 +3059,8 @@ export async function render(raiz, ctx) {
         + `ICMS ST ${moeda(nota.totais.vST)}, IPI ${moeda(nota.totais.vIPI)}, total ${moeda(nota.totais.vNF)}` : '')
       + '.';
     const custoXml = qtd ? it.liquido / qtd : 0;
-    const analiseCusto = ((escolhido.vok || impostoEntrada || grossUpUc)
-      && (escolhido.cokEntrada || impostoEntrada || grossUpUc)
+    const analiseCusto = ((escolhido.vok || impostoEntrada || grossUpUc || parcialImpostos || semAbatimento)
+      && (escolhido.cokEntrada || impostoEntrada || grossUpUc || parcialImpostos || semAbatimento)
       ? 'CONFERE — ' : 'NÃO CONFERE — ')
       + `valor da compra na entrada ${valor === null ? '—' : moeda(valor)} × valor líquido do XML `
       + `${moeda(it.liquido)}`
@@ -3055,14 +3077,34 @@ export async function render(raiz, ctx) {
           + 'pelo CISSPoder). Não é imposto recolhido na entrada nem valor pago a mais ao fornecedor '
           + '(o total da nota é o líquido do XML) e a quantidade confere — não é erro de entrada; '
           + 'se o custo do UC não deve carregar esse gross-up, é a parametrização fiscal do produto no CISSPoder.'
-        : impostoEntrada
+        : parcialImpostos
+          ? '; o custo da entrada fica entre o preço sem impostos e o líquido do XML (o CISSPoder somou só parte do IPI/ICMS ST) — não é erro de digitação.'
+          : semAbatimento
+            ? '; o custo da entrada não abateu o desconto/ICMS desonerado do XML — quantidade e custo conferem entre si.'
+            : impostoEntrada
           ? '; o acréscimo é compatível com imposto recolhido na entrada (ICMS ST/antecipação) '
             + 'somado ao custo pelo CISSPoder, que não consta no XML nem no total da nota — não é erro de entrada.'
           : '.');
     const analise = { quantidade: analiseQuantidade, custo: analiseCusto,
       impostos: analiseImpostos, impostoEntrada, grossUpUc: !!grossUpUc,
-      observacao: !!(grossUpUc || impostoEntrada) };
-    if (ok) return { texto: 'XML OK', classe: 'ok', detalhe, nota, item: it, motivos: [], analise };
+      parcialImpostos, semAbatimento,
+      observacao: !!(grossUpUc || impostoEntrada || parcialImpostos || semAbatimento) };
+    const pctDif = it.liquido ? (Math.abs(acrescimo) / Math.abs(it.liquido)) * 100 : 0;
+    const explicacaoComponentes = parcialImpostos
+      ? `O custo da entrada (${moeda(valor)}) está entre o preço sem impostos (${moeda(it.liquido - impostosXml)}) `
+        + `e o líquido do XML (${moeda(it.liquido)}): o CISSPoder somou só parte dos tributos do item `
+        + `(${moeda(impostosXml)} de IPI/ICMS ST no XML). A diferença de ${moeda(Math.abs(acrescimo))} `
+        + `(${pctDif.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%) vem do cálculo de impostos do ERP, `
+        + 'não de digitação: quantidade e custo da entrada conferem entre si.'
+      : semAbatimento
+        ? `O custo da entrada (${moeda(valor)}) corresponde ao valor do item sem o desconto/ICMS desonerado `
+          + `de ${moeda(abatimentoXml)} do XML (líquido ${moeda(it.liquido)}). Quantidade e custo conferem; `
+          + `o custo ficou ${moeda(acrescimo)} acima do líquido do XML — conferir se o desconto deve entrar no custo.`
+        : '';
+    if (ok) {
+      return { texto: 'XML OK', classe: 'ok', detalhe, nota, item: it,
+        motivos: explicacaoComponentes ? [explicacaoComponentes] : [], analise };
+    }
     const motivos = [];
     if (!escolhido.ident) {
       motivos.push('IDENTIFICAÇÃO: o item foi localizado por semelhança de descrição/valor, '

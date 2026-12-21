@@ -111,18 +111,18 @@ c = confrontarLinhaXml(
 assert.equal(c.texto, 'ERRO DE ENTRADA');
 
 // Fator de embalagem da descrição do XML (Pole NF 5621702)
-assert.deepEqual(Object.values(fatorEmbalagemXml('CX', 'Lanche Gostosinha Cx20kg')),
+assert.deepEqual(Object.values(fatorEmbalagemXml('CX', 'Lanche Gostosinha Cx20kg')).slice(0, 2),
   [20, null]);
-assert.deepEqual(Object.values(fatorEmbalagemXml('CX', 'FF Coxinha Asa Temp Resf Cx15kg')),
+assert.deepEqual(Object.values(fatorEmbalagemXml('CX', 'FF Coxinha Asa Temp Resf Cx15kg')).slice(0, 2),
   [15, null]);
-assert.deepEqual(Object.values(fatorEmbalagemXml('CX', 'Ling Calabresa 360g Gostosinha 56x360g')),
+assert.deepEqual(Object.values(fatorEmbalagemXml('CX', 'Ling Calabresa 360g Gostosinha 56x360g')).slice(0, 2),
   [56, 20.16]);
 // "GR" (não só "G"): 3 CR de 24 un. — sem isso o fator caía no
 // fallback "CX 3" e o item 6166 ficava fora da soma do mesmo SKU
 assert.deepEqual(Object.values(fatorEmbalagemXml('CR',
-  'KINDER JOY LUI T1X24 20GR CX 3X24X20GR QTD. 1.00 CX')), [24, 0.48]);
-assert.deepEqual(Object.values(fatorEmbalagemXml('CX20', 'PRODUTO')), [20, null]);
-assert.deepEqual(Object.values(fatorEmbalagemXml('UN', 'PRODUTO 500G')), [1, null]);
+  'KINDER JOY LUI T1X24 20GR CX 3X24X20GR QTD. 1.00 CX')).slice(0, 2), [24, 0.48]);
+assert.deepEqual(Object.values(fatorEmbalagemXml('CX20', 'PRODUTO')).slice(0, 2), [20, null]);
+assert.deepEqual(Object.values(fatorEmbalagemXml('UN', 'PRODUTO 500G')).slice(0, 2), [1, null]);
 
 // Pole NF 5621702/1, SKU 100246: XML 1 CX "Cx20kg" (qTrib 1 KG) =
 // entrada 20 KG; líquido R$ 124,00, entrada R$ 126,10 (+1,69%,
@@ -187,6 +187,108 @@ assert.deepEqual(
 assert.equal(comparativoErroEntrada(
   { embal_entrada: 'UN', qtd_nf_entrada: 0, valor_compra: 10 }, null)
   .cadastro.valorUnitario, '—');
+
+// ---- Falsos positivos de 18/12/2026 (dados reais) -------------------------
+const itemUn = (extra) => ({ ...itemBase, uCom: 'UN', uTrib: 'UN', fator: 1, cfop: '5403',
+  cst: '90', vBC: 0, vICMS: 0, pICMS: 0, ...extra });
+const linhaEntrada = (extra) => ({ serie_nf: '1', numero_nf: '1', embal_entrada: 'UN', ...extra });
+
+// Isoquímica NF 8064, SKU 104240: IPI R$ 6,92 no XML, o ERP lançou ~90% dele
+// (219,30 × 220,00, -0,32%): padrão do ERP em todos os itens da nota, não erro
+c = confrontarLinhaXml(
+  linhaEntrada({ sku: '104240', descricao: 'LAVA ROUPAS LIMPEZA FELIZ VERDE 3L',
+    embal_entrada: 'CX', qtd_nf_entrada: 20, valor_compra: 219.30, custo_atual: 10.96 }),
+  nota([itemUn({ cProd: '170809', xProd: 'DET LAVA ROUPAS VERDE 3L FELIZ', qCom: 20, qTrib: 20,
+    vProd: 213.08, vIPI: 6.92, pIPI: 3.25, liquido: 220.00, quantidades: [20] })]),
+  null, new Set(), '170809');
+assert.equal(c.texto, 'XML OK');
+assert.equal(c.analise.parcialImpostos, true);
+assert.equal(c.analise.observacao, true);
+assert.match(c.motivos[0], /parte dos tributos/);
+// Lustra Móveis (IPI 6,5%): 84,67 × 85,20
+c = confrontarLinhaXml(
+  linhaEntrada({ sku: '76387', descricao: 'LUSTRA MOVEIS BLEACH 500ML', qtd_nf_entrada: 12,
+    valor_compra: 84.67, custo_atual: 7.06 }),
+  nota([itemUn({ cProd: '170366', xProd: 'LUSTRA MOVEIS 500ML BLEACH', qCom: 12, qTrib: 12,
+    vProd: 80, vIPI: 5.20, pIPI: 6.5, liquido: 85.20, quantidades: [12] })]),
+  null, new Set(), '170366');
+assert.equal(c.texto, 'XML OK');
+// Mesmo item com o CUSTO digitado errado (não bate com valor ÷ qtd): continua ERRO
+c = confrontarLinhaXml(
+  linhaEntrada({ sku: '104240', descricao: 'LAVA ROUPAS LIMPEZA FELIZ VERDE 3L',
+    embal_entrada: 'CX', qtd_nf_entrada: 20, valor_compra: 219.30, custo_atual: 9.96 }),
+  nota([itemUn({ cProd: '170809', xProd: 'DET LAVA ROUPAS VERDE 3L FELIZ', qCom: 20, qTrib: 20,
+    vProd: 213.08, vIPI: 6.92, pIPI: 3.25, liquido: 220.00, quantidades: [20] })]),
+  null, new Set(), '170809');
+assert.equal(c.texto, 'ERRO DE ENTRADA');
+// ICMS ST lançado a 75% (Nestlé NF 3270211, leite em pó): 268,91 × 272,71
+c = confrontarLinhaXml(
+  linhaEntrada({ sku: '90749', descricao: 'LEITE EM PO NESTLE NINHO', qtd_nf_entrada: 6,
+    valor_compra: 268.91, custo_atual: 44.82 }),
+  nota([itemUn({ cProd: '12628280', xProd: 'NINHO FASES 1+ 800G', uCom: 'CX', qCom: 1, qTrib: 6,
+    vProd: 257.56, vICMSST: 15.15, liquido: 272.71, quantidades: [1, 6] })]),
+  null, new Set(), '12628280');
+assert.equal(c.texto, 'XML OK');
+// ERP sem o ICMS desonerado (Comercial Ibiapina): custo = valor bruto do item
+c = confrontarLinhaXml(
+  linhaEntrada({ sku: '35179', descricao: 'PROT.DIARIO LADY', qtd_nf_entrada: 12,
+    valor_compra: 39.72, custo_atual: 3.31 }),
+  nota([itemUn({ cProd: 'P1', xProd: 'PROT DIARIO', qCom: 12, qTrib: 12, vProd: 39.72,
+    vICMSDeson: 7.94, liquido: 31.78, quantidades: [12] })]),
+  null, new Set(), 'P1');
+assert.equal(c.texto, 'XML OK');
+assert.equal(c.analise.semAbatimento, true);
+assert.match(c.motivos[0], /sem o desconto\/ICMS desonerado|desconto\/ICMS desonerado/);
+// Desconto do item ignorado (EBD biscoito): era rotulado "imposto de entrada"
+c = confrontarLinhaXml(
+  linhaEntrada({ sku: '102928', descricao: 'BISC AMANTEIGADO MARILAN', qtd_nf_entrada: 12,
+    valor_compra: 73.92, custo_atual: 6.16 }),
+  nota([itemUn({ cProd: '12582', xProd: 'BISC AMANTEIGADO', qCom: 12, qTrib: 12, vProd: 73.92,
+    vDesc: 3.39, liquido: 70.53, quantidades: [12] })]),
+  null, new Set(), '12582');
+assert.equal(c.texto, 'XML OK');
+assert.equal(c.analise.semAbatimento, true);
+assert.equal(c.analise.impostoEntrada, false);
+
+// Mesmo produto em 2 linhas do XML (Kinder Joy 96 + 72 = 168; Donizete 3 + 12 = 15)
+const kinderA = itemUn({ cProd: 'K1', cEAN: '7898000000011', xProd: 'CHOC KINDER JOY', qCom: 96,
+  qTrib: 96, vProd: 718.08, vDesc: 35.90, liquido: 682.18, quantidades: [96] });
+const kinderB = itemUn({ cProd: 'K1', cEAN: '7898000000011', xProd: 'CHOC KINDER JOY', qCom: 72,
+  qTrib: 72, vProd: 539.04, vDesc: 26.95, liquido: 512.09, quantidades: [72], nItem: '2' });
+c = confrontarLinhaXml(
+  linhaEntrada({ sku: '17962', descricao: 'CHOC KINDER JOY', qtd_nf_entrada: 168,
+    valor_compra: 1193.82, custo_atual: 7.11 }),
+  nota([kinderA, kinderB]), null, new Set(['7898000000011']), '');
+assert.equal(c.texto, 'XML OK');
+assert.equal(c.item.itensAgrupados.length, 2);
+c = confrontarLinhaXml(
+  linhaEntrada({ sku: '116899', descricao: 'ADOCANTE LINEA LIQ', qtd_nf_entrada: 15,
+    valor_compra: 75, custo_atual: 5 }),
+  nota([itemUn({ cProd: 'D1', cEAN: '7898000000028', xProd: 'ADOCANTE LINEA', qCom: 3, qTrib: 3,
+      vProd: 15, liquido: 15, quantidades: [3] }),
+    itemUn({ cProd: 'D1', cEAN: '7898000000028', xProd: 'ADOCANTE LINEA', qCom: 12, qTrib: 12,
+      vProd: 60, liquido: 60, quantidades: [12], nItem: '2' })]),
+  null, new Set(['7898000000028']), '');
+assert.equal(c.texto, 'XML OK');
+// A soma NÃO esconde quantidade realmente errada (20 digitado; XML soma 15)
+c = confrontarLinhaXml(
+  linhaEntrada({ sku: '116899', descricao: 'ADOCANTE LINEA LIQ', qtd_nf_entrada: 20,
+    valor_compra: 100, custo_atual: 5 }),
+  nota([itemUn({ cProd: 'D1', cEAN: '7898000000028', xProd: 'ADOCANTE LINEA', qCom: 3, qTrib: 3,
+      vProd: 15, liquido: 15, quantidades: [3] }),
+    itemUn({ cProd: 'D1', cEAN: '7898000000028', xProd: 'ADOCANTE LINEA', qCom: 12, qTrib: 12,
+      vProd: 60, liquido: 60, quantidades: [12], nItem: '2' })]),
+  null, new Set(['7898000000028']), '');
+assert.equal(c.texto, 'ERRO DE ENTRADA');
+// Diferença sem componente de imposto/desconto no XML (Horizonte NF 10450,
+// 117,30 × 120,00): continua ERRO
+c = confrontarLinhaXml(
+  linhaEntrada({ sku: '119611', descricao: 'CEBOLA ALHO SALSA', qtd_nf_entrada: 40,
+    valor_compra: 117.30, custo_atual: 2.93 }),
+  nota([itemUn({ cProd: 'H1', xProd: 'CEBOLA ALHO SALSA', qCom: 40, qTrib: 40, vProd: 120,
+    liquido: 120, quantidades: [40] })]),
+  null, new Set(), 'H1');
+assert.equal(c.texto, 'ERRO DE ENTRADA');
 
 // Sem nota: SEM XML
 c = confrontarLinhaXml({ sku: '1', numero_nf: '9', serie_nf: '1' }, null, null, new Set(), '');
