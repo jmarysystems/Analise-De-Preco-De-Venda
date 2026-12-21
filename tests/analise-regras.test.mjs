@@ -188,4 +188,56 @@ assert.equal(comparativoErroEntrada(
 c = confrontarLinhaXml({ sku: '1', numero_nf: '9', serie_nf: '1' }, null, null, new Set(), '');
 assert.equal(c.texto, 'SEM XML');
 
-console.log('OK: 9 regras, arredondamento e confronto XML (10136/75754/100246).');
+// Kinder Joy NF 2524417/1 Loja 02, SKU 17962: entrada 168 UN /
+// R$ 1.193,82 junta dois itens do XML do mesmo SKU — 13340 (96 UN,
+// líquido R$ 682,18) + 6166 (3 CR = 72 UN, líquido R$ 511,63).
+// Só o 13340 tem vínculo no PPF; o 6166 entra pelo custo unitário
+// (511,63 ÷ 72 = 7,106 = custo da entrada) e descrição.
+const itemKinder13340 = { ...itemBase, nItem: '2', cProd: '13340',
+  xProd: 'KINDER JOY LUI T1X8 20GR CX 96X20GR QTD. 1.00 CX',
+  uCom: 'UN', uTrib: 'UN', qCom: 96, qTrib: 96, fator: 96, cfop: '5405',
+  cst: '090', vProd: 718.08, vDesc: 35.90, liquido: 682.18,
+  quantidades: [96, 9216, 1.92], vBC: 682.18, vICMS: 136.44, pICMS: 20,
+  vPIS: 9.00, pPIS: 1.65, vCOFINS: 41.48, pCOFINS: 7.60 };
+const itemKinder6166 = { ...itemKinder13340, nItem: '4', cProd: '6166',
+  xProd: 'KINDER JOY LUI T1X24 20GR CX 3X24X20GR',
+  uCom: 'CR', qCom: 3, qTrib: 3, fator: 24,
+  vProd: 538.56, vDesc: 26.93, liquido: 511.63,
+  quantidades: [3, 72, 1.44], vBC: 511.63, vICMS: 102.33,
+  vPIS: 6.75, vCOFINS: 31.11 };
+const linhaKinder = { sku: '17962', descricao: 'CHOC KINDER JOY AZUL C/SURPRESA 20G',
+  numero_nf: '2524417', serie_nf: '1', embal_entrada: 'UN',
+  qtd_nf_entrada: 168, valor_compra: 1193.82, custo_atual: 7.11 };
+const notaKinder = nota([itemKinder13340, itemKinder6166],
+  { nnf: '2524417', serie: '1',
+    emitNome: 'EMPRESA BRASILEIRA DE DISTRIBUICAO LTDA',
+    emitCnpj: '05402904001210' });
+c = confrontarLinhaXml(linhaKinder, notaKinder, null, new Set(), '13340');
+assert.equal(c.texto, 'XML OK');
+assert.equal(c.item.itensAgrupados.length, 2);
+assert.deepEqual(c.item.nItens, ['2', '4']);
+assert.match(c.analise.quantidade, /^CONFERE/);
+assert.match(c.analise.quantidade, /soma dos itens 13340 \(96,00 UN\) \+ 6166 \(72,00 UN\)/);
+assert.match(c.analise.custo, /^CONFERE/);
+// Entrada só do item 13340 (Loja 01): não soma o 6166
+c = confrontarLinhaXml({ ...linhaKinder, qtd_nf_entrada: 96,
+    valor_compra: 682.18 }, notaKinder, null, new Set(), '13340');
+assert.equal(c.texto, 'XML OK');
+assert.equal(c.item.cProd, '13340');
+assert.equal(c.item.itensAgrupados, undefined);
+// Quantidade realmente errada com os dois itens: continua ERRO
+c = confrontarLinhaXml({ ...linhaKinder, qtd_nf_entrada: 200,
+    custo_atual: 5.97 }, notaKinder, null, new Set(), '13340');
+assert.equal(c.texto, 'ERRO DE ENTRADA');
+// Venda + bonificação do mesmo SKU, entrada só da venda: item único
+const itemBonif = { ...itemKinder13340, nItem: '5', cfop: '5910',
+  qCom: 8, qTrib: 8, quantidades: [8], vProd: 59.84, vDesc: 0,
+  liquido: 59.84, vBC: 59.84, vICMS: 11.97 };
+c = confrontarLinhaXml({ ...linhaKinder, qtd_nf_entrada: 96,
+    valor_compra: 682.18 },
+  nota([itemKinder13340, itemBonif], { nnf: '2524417', serie: '1',
+    emitCnpj: '05402904001210' }), null, new Set(), '13340');
+assert.equal(c.texto, 'XML OK');
+assert.equal(c.item.cProd, '13340');
+
+console.log('OK: 9 regras, arredondamento e confronto XML (10136/75754/100246/17962).');
