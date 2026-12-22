@@ -2583,7 +2583,12 @@ export async function render(raiz, ctx) {
   // exatamente, com item identificado, quantidade e custo conferindo,
   // é XML OK com observação explicada na caixa do DANFE.
   // SKU derivado/partido que compartilha o item da nota (cortada, polpa,
-  // frango inteiro/partido) confere pelo custo unitário. Transferência
+  // frango inteiro/partido) confere pelo custo unitário. Sem nenhum
+  // item identificado, dois ou mais itens do mesmo produto somam se o
+  // líquido fechar exato com o valor da compra, com descrição muito
+  // parecida e mesmo custo unitário convertido ("C/50" do display BIC,
+  // NF 9246410/3: 50 + 50 = 100 UN × entrada 50 UN — erro real de
+  // quantidade, custo dobrado). Transferência
   // entre lojas confere item+quantidade (o custo é o de reposição, não
   // o valor do XML de transferência). Conferido em 19/12/2026 sobre as
   // 279 linhas do dia: 271 XML OK, 8 SEM XML, 0 ERRO DE ENTRADA.
@@ -2704,10 +2709,13 @@ export async function render(raiz, ctx) {
     .split(/[^A-Z0-9]+/).filter(Boolean));
 
   // Fator de conversão da embalagem do XML p/ a unidade da entrada:
-  // uCom CX20/SC25, "(CX-20)", "Cx20kg"/"Cx15kg" (kg por caixa) e
+  // uCom CX20/SC25, "(CX-20)", "Cx20kg"/"Cx15kg" (kg por caixa),
   // "56x360g"/"24x20GR"/"20x500g"/"12x1kg" (unidades por caixa; pesoEmbalagem é
-  // o peso total da caixa em kg, p/ SKU lançado em KG). Sem padrão
-  // reconhecido, fator 1 (só qCom/qTrib confrontam).
+  // o peso total da caixa em kg, p/ SKU lançado em KG), "C/50" em
+  // display/cartela (DI/CT: ISQUEIRO BIC MAXI DECOR C/50, NF 9246410/3
+  // J. Sleiman, 1 DI = 50 UN) e "12X2" sem unidade em embalagem
+  // (AB BIC 3 12X2, mesma nota: 1 CT = 12 cartelas × 2 = 24 aparelhos).
+  // Sem padrão reconhecido, fator 1 (só qCom/qTrib confrontam).
   function fatorEmbalagemXml(uCom, xProd) {
     const numBR = (v) => Number(String(v || '').replace(',', '.')) || 0;
     const u = String(uCom || '').toUpperCase();
@@ -2725,6 +2733,20 @@ export async function render(raiz, ctx) {
       } else {
         fator = numBR(x.match(/\b(?:CX|SC|FD|PCT|CAIXA)\s*[-/ ]?\s*(\d+(?:[.,]\d+)?)\s*KG\b/)?.[1]
           || x.match(/\b(?:CX|SC|FD|PCT)\s*[-/ ]\s*(\d+(?:[.,]\d+)?)\b/)?.[1]);
+      }
+    }
+    // Embalagem com a quantidade só na descrição: "C/50" (display de
+    // isqueiro) ou "12X2" (cartelas × aparelhos). Só em uCom de
+    // embalagem — em UN/KG a quantidade do XML já é a da entrada e
+    // "C/20UN" da descrição é o conteúdo da unidade vendida.
+    if (!fator && /^(DI|CT|CX|FD|PCT|DP|CR|SC|BDJ)$/.test(u)) {
+      fator = numBR(x.match(/\bC\s*\/\s*(\d+(?:[.,]\d+)?)\s*(?:UN|UND|UNID)?(?!\s*(?:KG|GR|G|ML|L)\b)(?=\s|$|\)|,)/)?.[1]);
+      if (!fator) {
+        const semUnidade = x.match(/\b(\d+)\s*X\s*(\d+)(?=\s|$|\)|,)/);
+        if (semUnidade) {
+          const produto = numBR(semUnidade[1]) * numBR(semUnidade[2]);
+          if (produto >= 2 && produto <= 1000) fator = produto;
+        }
       }
     }
     // Peso unitario solto na descricao (ex.: "MANTEIGA DE 200G" = 0,2 kg/un):
@@ -2784,63 +2806,63 @@ export async function render(raiz, ctx) {
     // placar do item único, então venda+bonificação do mesmo SKU com
     // entrada só da venda continua conferindo pelo item único.
     const candidatos = [...avaliados];
+    const soma = (itens, campo) => itens.reduce((t, it) => t + (Number(it[campo]) || 0), 0);
+    const unico = (itens, campo) => [...new Set(itens.map((it) => it[campo]).filter(Boolean))];
+    const agregar = (grupo, qtds, ident = true) => {
+      const itens = grupo.map((a) => a.it);
+      const qAgg = qtds.reduce((t, q) => t + q, 0);
+      const vProd = soma(itens, 'vProd');
+      const liquido = soma(itens, 'liquido');
+      const vBC = soma(itens, 'vBC');
+      const vICMS = soma(itens, 'vICMS');
+      const vIPI = soma(itens, 'vIPI');
+      const basePis = vProd - soma(itens, 'vDesc');
+      const it = {
+        nItem: itens[0].nItem, nItens: itens.map((x) => x.nItem),
+        cProd: itens.map((x) => x.cProd).join(' + '),
+        cEAN: '', cEANTrib: '',
+        xProd: itens.map((x) => x.xProd).join(' + '),
+        uCom: l.embal_entrada || unico(itens, 'uCom').join('/'),
+        uTrib: l.embal_entrada || unico(itens, 'uTrib').join('/'),
+        qCom: qAgg, qTrib: qAgg, fator: 1, pesoEmbalagem: null,
+        quantidades: [qAgg],
+        ncm: unico(itens, 'ncm').join(' + '),
+        cfop: unico(itens, 'cfop').join(' + '),
+        cst: unico(itens, 'cst').join(' + '),
+        vUnCom: qAgg ? vProd / qAgg : 0, vProd, liquido,
+        vDesc: soma(itens, 'vDesc'), vICMSDeson: soma(itens, 'vICMSDeson'),
+        vICMSST: soma(itens, 'vICMSST'), vFCPST: soma(itens, 'vFCPST'),
+        vIPI, pIPI: basePis > 0 ? vIPI / basePis * 100 : 0,
+        vIPIDevol: soma(itens, 'vIPIDevol'), vII: soma(itens, 'vII'),
+        vFrete: soma(itens, 'vFrete'), vSeg: soma(itens, 'vSeg'),
+        vOutro: soma(itens, 'vOutro'), vBC, vICMS,
+        pICMS: vBC > 0 ? vICMS / vBC * 100 : 0,
+        vBCSTRet: soma(itens, 'vBCSTRet'),
+        vICMSSTRet: soma(itens, 'vICMSSTRet'),
+        vPIS: soma(itens, 'vPIS'),
+        pPIS: basePis > 0 ? soma(itens, 'vPIS') / basePis * 100 : 0,
+        vCOFINS: soma(itens, 'vCOFINS'),
+        pCOFINS: basePis > 0 ? soma(itens, 'vCOFINS') / basePis * 100 : 0,
+        infAdProd: unico(itens, 'infAdProd').join(' | '),
+        itensAgrupados: itens.map((x, i) => ({ cProd: x.cProd,
+          xProd: x.xProd, qtdConvertida: qtds[i], uCom: x.uCom,
+          qCom: x.qCom, liquido: x.liquido })),
+      };
+      return { it, ident,
+        vok: valor !== null
+          && Math.abs(valor - liquido) <= Math.max(0.06, Math.abs(liquido) * 0.003),
+        qok: qtd !== null
+          && Math.abs(qtd - qAgg) <= Math.max(0.01, Math.abs(qAgg) * 0.001),
+        cokEntrada: !!(custo && qtd && Math.abs(custo - liquido / qtd) <= 0.011),
+        cokUnitario: !!(custo && qAgg && Math.abs(custo - liquido / qAgg) <= 0.011),
+        sim: Math.max(...grupo.map((a) => a.sim)),
+        comuns: Math.max(...grupo.map((a) => a.comuns)), qMax: qAgg };
+    };
     const pool = avaliados.filter((a) => a.ident
       || (a.comuns >= 2 && custo > 0 && a.it.quantidades.some((q) =>
         q > 0 && (qtd === null || q <= qtd + 0.01)
         && Math.abs(custo - a.it.liquido / q) <= 0.011)));
     if (pool.some((a) => a.ident) && pool.length >= 2) {
-      const soma = (itens, campo) => itens.reduce((t, it) => t + (Number(it[campo]) || 0), 0);
-      const unico = (itens, campo) => [...new Set(itens.map((it) => it[campo]).filter(Boolean))];
-      const agregar = (grupo, qtds) => {
-        const itens = grupo.map((a) => a.it);
-        const qAgg = qtds.reduce((t, q) => t + q, 0);
-        const vProd = soma(itens, 'vProd');
-        const liquido = soma(itens, 'liquido');
-        const vBC = soma(itens, 'vBC');
-        const vICMS = soma(itens, 'vICMS');
-        const vIPI = soma(itens, 'vIPI');
-        const basePis = vProd - soma(itens, 'vDesc');
-        const it = {
-          nItem: itens[0].nItem, nItens: itens.map((x) => x.nItem),
-          cProd: itens.map((x) => x.cProd).join(' + '),
-          cEAN: '', cEANTrib: '',
-          xProd: itens.map((x) => x.xProd).join(' + '),
-          uCom: l.embal_entrada || unico(itens, 'uCom').join('/'),
-          uTrib: l.embal_entrada || unico(itens, 'uTrib').join('/'),
-          qCom: qAgg, qTrib: qAgg, fator: 1, pesoEmbalagem: null,
-          quantidades: [qAgg],
-          ncm: unico(itens, 'ncm').join(' + '),
-          cfop: unico(itens, 'cfop').join(' + '),
-          cst: unico(itens, 'cst').join(' + '),
-          vUnCom: qAgg ? vProd / qAgg : 0, vProd, liquido,
-          vDesc: soma(itens, 'vDesc'), vICMSDeson: soma(itens, 'vICMSDeson'),
-          vICMSST: soma(itens, 'vICMSST'), vFCPST: soma(itens, 'vFCPST'),
-          vIPI, pIPI: basePis > 0 ? vIPI / basePis * 100 : 0,
-          vIPIDevol: soma(itens, 'vIPIDevol'), vII: soma(itens, 'vII'),
-          vFrete: soma(itens, 'vFrete'), vSeg: soma(itens, 'vSeg'),
-          vOutro: soma(itens, 'vOutro'), vBC, vICMS,
-          pICMS: vBC > 0 ? vICMS / vBC * 100 : 0,
-          vBCSTRet: soma(itens, 'vBCSTRet'),
-          vICMSSTRet: soma(itens, 'vICMSSTRet'),
-          vPIS: soma(itens, 'vPIS'),
-          pPIS: basePis > 0 ? soma(itens, 'vPIS') / basePis * 100 : 0,
-          vCOFINS: soma(itens, 'vCOFINS'),
-          pCOFINS: basePis > 0 ? soma(itens, 'vCOFINS') / basePis * 100 : 0,
-          infAdProd: unico(itens, 'infAdProd').join(' | '),
-          itensAgrupados: itens.map((x, i) => ({ cProd: x.cProd,
-            xProd: x.xProd, qtdConvertida: qtds[i], uCom: x.uCom,
-            qCom: x.qCom, liquido: x.liquido })),
-        };
-        return { it, ident: true,
-          vok: valor !== null
-            && Math.abs(valor - liquido) <= Math.max(0.06, Math.abs(liquido) * 0.003),
-          qok: qtd !== null
-            && Math.abs(qtd - qAgg) <= Math.max(0.01, Math.abs(qAgg) * 0.001),
-          cokEntrada: !!(custo && qtd && Math.abs(custo - liquido / qtd) <= 0.011),
-          cokUnitario: !!(custo && qAgg && Math.abs(custo - liquido / qAgg) <= 0.011),
-          sim: Math.max(...grupo.map((a) => a.sim)),
-          comuns: Math.max(...grupo.map((a) => a.comuns)), qMax: qAgg };
-      };
       const poolLimitado = pool.length <= 8 ? pool
         : [...pool.filter((a) => a.ident),
            ...pool.filter((a) => !a.ident)
@@ -2865,6 +2887,39 @@ export async function render(raiz, ctx) {
         if (melhor) candidatos.push(melhor);
       }
     }
+    // Sem nenhum item identificado (código do fornecedor vazio no
+    // vínculo e EAN do display diferente do EAN da unidade): a soma
+    // só entra se fechar EXATA com o valor da compra, com descrição
+    // muito parecida e o mesmo custo unitário convertido em todos os
+    // itens. Ex.: isqueiro BIC NF 9246410/3 — 2145101 (1 DI C/50,
+    // R$ 198,16) + 2145105 (1 DI C/50, R$ 198,16) = 100 UN /
+    // R$ 396,32, entrada 50 UN / R$ 396,32: o valor confere, a
+    // quantidade gravada é metade e o custo dobrou (R$ 7,93 ×
+    // R$ 3,96) — ERRO DE ENTRADA de quantidade, com o item do XML
+    // identificado em vez de "XML ENTRADA —". Item de bonificação
+    // (CFOP 5910/6910) nunca entra nessa soma.
+    if (!avaliados.some((a) => a.ident) && valor !== null) {
+      const semVinculo = avaliados.filter((a) => a.comuns >= 3
+        && a.sim >= 0.5 && !/^(5910|6910)$/.test(a.it.cfop || ''))
+        .sort((a, b) => b.sim - a.sim).slice(0, 8);
+      const qtdConvertidaDe = (a) => (a.it.pesoEmbalagem
+        && /^KG$/i.test(l.embal_entrada || '')
+        ? a.it.qCom * a.it.pesoEmbalagem
+        : a.it.qCom * (a.it.fator || 1));
+      for (let mascara = 1; mascara < (1 << semVinculo.length); mascara++) {
+        const grupo = semVinculo.filter((_, i) => mascara & (1 << i));
+        if (grupo.length < 2) continue;
+        const liquido = soma(grupo.map((a) => a.it), 'liquido');
+        if (Math.abs(valor - liquido) > Math.max(0.06, Math.abs(liquido) * 0.003)) continue;
+        const qtds = grupo.map(qtdConvertidaDe);
+        if (qtds.some((q) => !(q > 0))) continue;
+        const unitarios = grupo.map((a, i) => a.it.liquido / qtds[i]);
+        if (Math.max(...unitarios) - Math.min(...unitarios) > 0.011) continue;
+        const candidato = agregar(grupo, qtds, false);
+        candidato.agregadoSemVinculo = true;
+        candidatos.push(candidato);
+      }
+    }
     const placar = (a) => a.vok + a.qok + a.cokEntrada;
     const escolhido = candidatos.filter((a) => a.ident)
         .sort((a, b) => (placar(b) - placar(a))
@@ -2874,6 +2929,8 @@ export async function render(raiz, ctx) {
             - Math.abs((qtd ?? b.qMax) - b.qMax)
           || (a.it.itensAgrupados?.length || 1) - (b.it.itensAgrupados?.length || 1)
           || (b.sim - a.sim))[0]
+      || candidatos.filter((a) => a.agregadoSemVinculo)
+        .sort((a, b) => (placar(b) - placar(a)) || (b.sim - a.sim))[0]
       || avaliados.filter((a) => a.vok && (a.qok || a.cokEntrada))
         .sort((a, b) => b.sim - a.sim)[0]
       || avaliados.filter((a) => a.sim >= 0.34 && a.comuns >= 2
@@ -2964,6 +3021,11 @@ export async function render(raiz, ctx) {
       ok = (escolhido.vok && escolhido.qok)
         || (escolhido.vok && escolhido.cokEntrada)
         || (escolhido.cokEntrada && qtd <= escolhido.qMax + 0.01);
+      // Soma sem vínculo já vem com a quantidade convertida da
+      // embalagem (100 UN do BIC): valor integral entrando com
+      // quantidade menor é erro de quantidade, mesmo com o custo
+      // conferindo com valor ÷ quantidade gravada.
+      if (escolhido.agregadoSemVinculo && !escolhido.qok) ok = false;
     } else ok = true; // sem 649 ainda: item identificado na nota
     const detalhe = `${base} · item ${it.cProd} ${it.xProd} · XML: `
       + `${it.qCom} ${it.uCom}, ${moeda(it.liquido)} · entrada: `
@@ -3009,9 +3071,13 @@ export async function render(raiz, ctx) {
       + (it.itensAgrupados
         ? ` (soma dos itens ${it.itensAgrupados.map((x) => `${x.cProd} (${fmtQtd(x.qtdConvertida)} ${l.embal_entrada || ''})`).join(' + ')} do XML, mesmo SKU)`
         : '')
-      + (escolhido.qok ? '.' : qtd !== null && qtd <= escolhido.qMax + 0.01
-        ? '; quantidade menor que a do item (SKU derivado/partido só confere se o custo unitário bater).'
-        : '; quantidade da entrada maior que a do item no XML.');
+      + (escolhido.qok ? '.'
+        : escolhido.vok && qtd !== null && qtd < escolhido.qMax - 0.01
+          ? '; o valor integral do(s) item(ns) do XML entrou, mas a quantidade '
+            + 'gravada é menor que a do XML — o custo unitário ficou maior.'
+          : qtd !== null && qtd <= escolhido.qMax + 0.01
+            ? '; quantidade menor que a do item (SKU derivado/partido só confere se o custo unitário bater).'
+            : '; quantidade da entrada maior que a do item no XML.');
     const parcelas = [
       ['valor do item', it.vProd], ['desconto', -it.vDesc],
       ['ICMS desonerado', -it.vICMSDeson], ['ICMS ST', it.vICMSST],
@@ -3058,9 +3124,14 @@ export async function render(raiz, ctx) {
       + (nota.totais ? `; na nota: produtos ${moeda(nota.totais.vProd)}, desconto ${moeda(nota.totais.vDesc)}, `
         + `ICMS ST ${moeda(nota.totais.vST)}, IPI ${moeda(nota.totais.vIPI)}, total ${moeda(nota.totais.vNF)}` : '')
       + '.';
-    const custoXml = qtd ? it.liquido / qtd : 0;
+    // Custo unitário pelo XML usa a quantidade do XML quando ela
+    // diverge da gravada (BIC: 396,32 ÷ 100 = 3,96, não ÷ 50 = 7,93).
+    const divisorCustoXml = escolhido.qok ? qtd : (escolhido.qMax || qtd);
+    const custoXml = divisorCustoXml ? it.liquido / divisorCustoXml : 0;
     const analiseCusto = ((escolhido.vok || impostoEntrada || grossUpUc || parcialImpostos || semAbatimento)
       && (escolhido.cokEntrada || impostoEntrada || grossUpUc || parcialImpostos || semAbatimento)
+      && (escolhido.qok || escolhido.cokUnitario
+        || impostoEntrada || grossUpUc || parcialImpostos || semAbatimento)
       ? 'CONFERE — ' : 'NÃO CONFERE — ')
       + `valor da compra na entrada ${valor === null ? '—' : moeda(valor)} × valor líquido do XML `
       + `${moeda(it.liquido)}`
@@ -3068,7 +3139,7 @@ export async function render(raiz, ctx) {
         ? ' (iguais)'
         : ` (diferença de ${moeda(Math.abs(acrescimo))} ${acrescimo > 0 ? 'acima' : 'abaixo'} do XML`
           + `${it.liquido ? `, ${((Math.abs(acrescimo) / Math.abs(it.liquido)) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%` : ''})`)
-      + `; custo atual ${moeda(custo)} × custo pelo XML ${qtd ? `${moeda(custoXml)} (${moeda(it.liquido)} ÷ ${fmtQtd(qtd)})` : '—'}`
+      + `; custo atual ${moeda(custo)} × custo pelo XML ${divisorCustoXml ? `${moeda(custoXml)} (${moeda(it.liquido)} ÷ ${fmtQtd(divisorCustoXml)})` : '—'}`
       + (custoConfereValor ? `; custo da entrada confere com o valor da compra (${moeda(valor)} ÷ ${fmtQtd(qtd)} = ${moeda(valor / qtd)})` : '')
       + (grossUpUc
         ? `; o acréscimo bate exatamente com o gross-up de item UC (uso e consumo): `
@@ -3110,7 +3181,10 @@ export async function render(raiz, ctx) {
       motivos.push('IDENTIFICAÇÃO: o item foi localizado por semelhança de descrição/valor, '
         + 'mas o código do fornecedor e o EAN não conferem com o cadastro do SKU.');
     }
-    const derivadoOk = escolhido.cokEntrada && qtd !== null && qtd <= escolhido.qMax + 0.01;
+    // Valor integral do item entrando com quantidade menor não é
+    // SKU derivado: é erro de quantidade (BIC 50 × 100 UN).
+    const derivadoOk = !escolhido.vok && escolhido.cokEntrada
+      && qtd !== null && qtd <= escolhido.qMax + 0.01;
     if (qtd !== null && !escolhido.qok && !derivadoOk) {
       motivos.push(`QUANTIDADE: ${analiseQuantidade}`);
     }
