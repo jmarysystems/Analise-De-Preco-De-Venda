@@ -684,6 +684,7 @@ export async function render(raiz, ctx) {
   const PAGINA = 100;
   let exibidas = PAGINA;
   let linhaClicadaId = null; // Editar/Excluir do topo só com linha clicada
+  const linhasOcultas = new Set(); // botão x: some só da tela, nunca do banco
 
   raiz.innerHTML = `
     <style>
@@ -3558,6 +3559,7 @@ export async function render(raiz, ctx) {
     if (!resumoDia) return;
     const contagens = { ok: 0, erro: 0, sem: 0, pendente: 0, abaixo: 0, custoSubiu: 0 };
     for (const l of linhas) {
+      if (linhasOcultas.has(l.id)) continue;
       const status = statusXmlDe(l);
       if (status === 'XML OK') contagens.ok += 1;
       else if (status === 'ERRO DE ENTRADA') contagens.erro += 1;
@@ -3609,6 +3611,7 @@ export async function render(raiz, ctx) {
     const limite = limitePeriodo();
 
     const lista = linhas.filter((l) => {
+      if (linhasOcultas.has(l.id)) return false;
       if (lojaFiltro && (l.loja || '') !== lojaFiltro) return false;
 
       if (dataFiltro && String(l.data || '').slice(0, 10) !== dataFiltro) return false;
@@ -3811,7 +3814,10 @@ export async function render(raiz, ctx) {
               const fmt = (v) => (v === null ? '—' : moeda(v));
               const estilo = np.cor ? ` style="background:${np.cor};color:${np.texto}"` : '';
               return `<td class="num"${estilo}>${fmt(np.novo)}</td>`
-                + `<td class="num"${estilo}>${fmt(np.sugestao)}</td>`;
+                + `<td class="num"${estilo}>${fmt(np.sugestao)}`
+                + ` <button type="button" class="marcar" data-ocultar="${ui.esc(l.id)}"`
+                + ` style="min-width:16px;height:16px;padding:0 3px;font-size:10px"`
+                + ` title="Excluir linha só da tabela (não exclui do banco)">x</button></td>`;
             })()}
             <td class="num">${l.custo_gerencial === null ? '—' : moeda(l.custo_gerencial)}</td>
             <td class="num">${l.custo_anterior === null ? '—' : moeda(l.custo_anterior)}</td>
@@ -4089,7 +4095,8 @@ export async function render(raiz, ctx) {
       String(l.data || '').slice(0, 10) === dataFiltro
       && String(mapaXml.get(l.id)?.item?.cfop || '').split(' + ')
         .some((cf) => ['5910', '6910'].includes(cf.trim())));
-    const lista = [...daAnalise, ...bonifListaSintetica].sort((a, b) =>
+    const lista = [...daAnalise, ...bonifListaSintetica]
+      .filter((l) => !linhasOcultas.has(l.id)).sort((a, b) =>
       String(a.loja).localeCompare(String(b.loja))
       || (Number(a.cod_fornecedor) || 0) - (Number(b.cod_fornecedor) || 0)
       || (Number(a.numero_nf) || 0) - (Number(b.numero_nf) || 0)
@@ -4128,8 +4135,8 @@ export async function render(raiz, ctx) {
         'Confrontando as notas do dia com o Radar XML para identificar os erros de entradas…');
       return;
     }
-    const lista = linhas.filter((l) =>
-      String(l.data || '').slice(0, 10) === dataFiltro
+    const lista = linhas.filter((l) => !linhasOcultas.has(l.id)
+      && String(l.data || '').slice(0, 10) === dataFiltro
       && mapaXml.get(l.id)?.texto === 'ERRO DE ENTRADA')
       .sort((a, b) =>
         String(a.loja).localeCompare(String(b.loja))
@@ -5470,6 +5477,19 @@ export async function render(raiz, ctx) {
         const linha = linhaPorId(b.dataset.copiar);
         if (!linha) return;
         await copiarLinhasCp([linha]);
+      });
+    }
+
+    // Botão x (Sugestão Diferença): oculta a linha só na tela/memória.
+    // Não apaga do banco; recarregar a página traz a linha de volta.
+    // Como filtradas() exclui as ocultas, contagem, impressão,
+    // exportação e CP filtradas também ficam sem ela.
+    for (const b of container.querySelectorAll('[data-ocultar]')) {
+      b.addEventListener('click', () => {
+        linhasOcultas.add(b.dataset.ocultar);
+        if (linhaClicadaId === b.dataset.ocultar) linhaClicadaId = null;
+        desenhar(true);
+        desenharErrosEntradas();
       });
     }
 
