@@ -177,13 +177,32 @@ assert.equal(c.texto, 'ERRO DE ENTRADA');
 assert.deepEqual(
   JSON.parse(JSON.stringify(comparativoErroEntrada(
     { embal_entrada: 'UN', qtd_nf_entrada: 168, valor_compra: 1193.81 },
-    { uCom: 'UN', qCom: 96, vProd: 718.08, vUnCom: 7.48 }))),
+    { uCom: 'UN', qCom: 96, vProd: 718.08, liquido: 718.08,
+      quantidades: [96] }))),
   {
     cadastro: { embalagem: 'UN', quantidade: '168',
-      valorCompra: '1.193,81', valorUnitario: '7,106' },
+      valorCompra: '1.193,81', valorUnitario: '7,1060' },
     xml: { unidade: 'UN', quantidade: '96,00',
-      valorTotal: '718,08', valorUnitario: '7,48' },
+      valorTotal: '718,08', valorUnitario: '7,4800' },
   });
+// Cadastro Versus XML do print (SKU 120539, NF 2230598/0, GD7):
+// cadastro CX 40 x 347,29 = 8,6823; XML UN 40,00 x 382,69 = 9,5673
+assert.deepEqual(
+  JSON.parse(JSON.stringify(comparativoErroEntrada(
+    { embal_entrada: 'CX', qtd_nf_entrada: 40, valor_compra: 347.29 },
+    { uCom: 'UN', qCom: 40, vProd: 382.69, liquido: 382.69,
+      quantidades: [40] }))),
+  {
+    cadastro: { embalagem: 'CX', quantidade: '40',
+      valorCompra: '347,29', valorUnitario: '8,6823' },
+    xml: { unidade: 'UN', quantidade: '40,00',
+      valorTotal: '382,69', valorUnitario: '9,5673' },
+  });
+// SEM XML: linha do XML toda em travessão, sem inventar valor
+assert.deepEqual(
+  JSON.parse(JSON.stringify(comparativoErroEntrada(
+    { embal_entrada: 'CX', qtd_nf_entrada: 40, valor_compra: 347.29 }, null).xml)),
+  { unidade: '—', quantidade: '—', valorTotal: '—', valorUnitario: '—' });
 assert.equal(comparativoErroEntrada(
   { embal_entrada: 'UN', qtd_nf_entrada: 0, valor_compra: 10 }, null)
   .cadastro.valorUnitario, '—');
@@ -364,4 +383,71 @@ c = confrontarLinhaXml({ ...linhaKinder, qtd_nf_entrada: 96,
 assert.equal(c.texto, 'XML OK');
 assert.equal(c.item.cProd, '13340');
 
-console.log('OK: 9 regras, arredondamento e confronto XML (10136/75754/100246/17962).');
+// Isqueiro BIC NF 9246410/3 Loja 03, SKU 112353: dois displays
+// C/50 sem vínculo (código do fornecedor vazio, EAN do display ≠
+// EAN da unidade) somam 100 UN / R$ 396,32; a entrada gravou
+// 50 UN / R$ 396,32, custo R$ 7,93 (dobrado; XML R$ 3,96).
+// Erro REAL de quantidade — o confronto identifica os itens em
+// vez de "item não encontrado", sem marcar XML OK.
+assert.deepEqual(Object.values(fatorEmbalagemXml('DI',
+  'ISQUEIRO BIC MAXI DECOR C/50 T')).slice(0, 2), [50, null]);
+assert.deepEqual(Object.values(fatorEmbalagemXml('CT',
+  'AB BIC 3 12X2 ACQUA')).slice(0, 2), [24, null]);
+assert.deepEqual(Object.values(fatorEmbalagemXml('UN',
+  'OVO BCO C/20UN')).slice(0, 2), [1, null]);
+const itemBic = (extra) => itemUn({ uCom: 'DI', uTrib: 'DI', qCom: 1,
+  qTrib: 1, fator: 50, cfop: '5403', vProd: 198.16, liquido: 198.16,
+  quantidades: [1, 1, 50], vBC: 198.16, vICMS: 39.64, pICMS: 20, ...extra });
+const notaBic = nota([
+  itemBic({ nItem: '40', cProd: '2145101', cEAN: '070330662483',
+    xProd: 'ISQUEIRO BIC MAXI DECOR C/50 T' }),
+  itemBic({ nItem: '41', cProd: '2145105', cEAN: '7501843510600',
+    xProd: 'ISQUEIRO BIC MAXI DECOR C/50 B' }),
+], { nnf: '9246410', serie: '3',
+  emitNome: 'J. SLEIMAN S.A. COMERCIO DE PRODUTOS DE HIGIENE E ALIMENTOS',
+  emitCnpj: '07216054000219' });
+const linhaBic = { sku: '112353', descricao: 'ISQUEIRO MAXI DECORADO C/1UN BIC',
+  numero_nf: '9246410', serie_nf: '3', embal_entrada: 'UN',
+  qtd_nf_entrada: 50, valor_compra: 396.32, custo_atual: 7.93 };
+c = confrontarLinhaXml(linhaBic, notaBic, null, new Set(['70330662582']), '');
+assert.equal(c.texto, 'ERRO DE ENTRADA');
+assert.equal(c.item.cProd, '2145101 + 2145105');
+assert.equal(c.item.qCom, 100);
+assert.equal(c.item.uCom, 'UN');
+assert.equal(c.analise.tipo, 'QUANTIDADE');
+assert.match(c.analise.quantidade, /^NÃO CONFERE/);
+assert.match(c.analise.quantidade, /2145101 \(50,00 UN\) \+ 2145105 \(50,00 UN\)/);
+assert.match(c.analise.custo, /^NÃO CONFERE/);
+assert.match(c.analise.custo, /custo atual R\$\s7,93 × custo pelo XML R\$\s3,96/);
+// Mesma nota com a entrada certa (100 UN): XML OK pela soma
+c = confrontarLinhaXml({ ...linhaBic, qtd_nf_entrada: 100,
+  custo_atual: 3.96 }, notaBic, null, new Set(['70330662582']), '');
+assert.equal(c.texto, 'XML OK');
+assert.equal(c.item.itensAgrupados.length, 2);
+// Entrada de um display só (50 UN / R$ 198,16): item único, XML OK
+c = confrontarLinhaXml({ ...linhaBic, valor_compra: 198.16,
+  custo_atual: 3.96 }, notaBic, null, new Set(['70330662582']), '');
+assert.equal(c.texto, 'XML OK');
+assert.equal(c.item.itensAgrupados, undefined);
+// Controle: soma fecha o valor, mas descrição de outro produto
+// não entra — continua erro de identificação, sem item
+c = confrontarLinhaXml({ ...linhaBic, sku: '999', descricao: 'ARROZ BRANCO 1KG' },
+  notaBic, null, new Set(), '');
+assert.equal(c.texto, 'ERRO DE ENTRADA');
+assert.equal(c.item, null);
+// AB BIC 3 12X2 (mesma nota, SKU 46519): 6 CT × 24 = 144 aparelhos
+c = confrontarLinhaXml(
+  { sku: '46519', descricao: 'APARELHO BARBEAR BIC AZUL ACQUA 3',
+    numero_nf: '9246410', serie_nf: '3', embal_entrada: 'CR',
+    qtd_nf_entrada: 144, valor_compra: 264.00, custo_atual: 1.83 },
+  nota([itemUn({ nItem: '82', cProd: '9056701', cEAN: '070330729872',
+    xProd: 'AB BIC 3 12X2 ACQUA', uCom: 'CT', uTrib: 'CT', qCom: 6,
+    qTrib: 6, fator: 24, cfop: '5403', vProd: 264, liquido: 264,
+    quantidades: [6, 6, 144] })],
+    { nnf: '9246410', serie: '3', emitCnpj: '07216054000219' }),
+  null, new Set(), '');
+assert.equal(c.texto, 'XML OK');
+assert.match(c.analise.quantidade, /^CONFERE/);
+assert.match(c.analise.quantidade, /6,00 × 24,00 = 144,00/);
+
+console.log('OK: 9 regras, arredondamento e confronto XML (10136/75754/100246/17962/112353).');
