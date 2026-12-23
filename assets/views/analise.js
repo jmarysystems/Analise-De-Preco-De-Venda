@@ -7,9 +7,25 @@ const moeda = (v) => (Number(v) || 0).toLocaleString('pt-BR', {
   style: 'currency', currency: 'BRL',
 });
 
-// Comparativo exibido na caixa de erro/observação do DANFE, no mesmo
-// desenho das abas Dados do Cadastro e Dados do XML. O cadastro não tem
-// valor unitário próprio: ele é o valor da compra ÷ QTD NF ENTRADA.
+// Comparativo Cadastro Versus XML (aba do formulário e caixa de
+// erro/observação do DANFE, mesmo cálculo nos dois): o cadastro não tem
+// valor unitário próprio — é valor da compra ÷ QTD NF ENTRADA; o XML usa
+// o valor líquido do item (composição do total da nota) ÷ quantidade
+// convertida para a embalagem da entrada, somando itens do mesmo SKU
+// quando o confronto agrupou. Ex.: SKU 120539, cadastro CX 40 ×
+// R$ 347,29 = 8,6823; XML UN 40,00 × R$ 382,69 = 9,5673.
+function quantidadeConvertidaXml(linha, item) {
+  if (!item) return null;
+  if (item.itensAgrupados?.length) return Number(item.qCom) || null;
+  const alternativas = (item.quantidades || []).map(Number).filter((q) => q > 0);
+  const qtdCadastro = Number(linha?.qtd_nf_entrada) || null;
+  if (qtdCadastro && alternativas.some(
+    (q) => Math.abs(qtdCadastro - q) <= Math.max(0.01, Math.abs(q) * 0.001))) {
+    return qtdCadastro;
+  }
+  return alternativas.length ? Math.max(...alternativas)
+    : (Number(item.qCom) || null);
+}
 function comparativoErroEntrada(linha, item) {
   const numeroOuNull = (v) => {
     if (v === null || v === undefined || v === '') return null;
@@ -26,18 +42,24 @@ function comparativoErroEntrada(linha, item) {
   const valorCompra = numeroOuNull(linha?.valor_compra);
   const unitarioCadastro = qtdCadastro && valorCompra !== null
     ? valorCompra / qtdCadastro : null;
+  const qtdXml = quantidadeConvertidaXml(linha, item);
+  const liquidoXml = numeroOuNull(item?.liquido ?? item?.vProd);
+  const unitarioXml = qtdXml && liquidoXml !== null ? liquidoXml / qtdXml : null;
+  const converteu = item && qtdXml !== null
+    && Math.abs(qtdXml - (Number(item.qCom) || 0)) > 0.0001;
   return {
     cadastro: {
       embalagem: linha?.embal_entrada || '—',
       quantidade: fmt(qtdCadastro, 0, 3),
       valorCompra: fmt(valorCompra),
-      valorUnitario: fmt(unitarioCadastro, 2, 4),
+      valorUnitario: fmt(unitarioCadastro, 4, 4),
     },
     xml: {
-      unidade: item?.uCom || '—',
-      quantidade: fmt(item?.qCom, 2, 4),
-      valorTotal: fmt(item?.vProd),
-      valorUnitario: fmt(item?.vUnCom, 2, 4),
+      unidade: item ? (converteu && linha?.embal_entrada
+        ? linha.embal_entrada : (item.uCom || '—')) : '—',
+      quantidade: fmt(qtdXml, 2, 4),
+      valorTotal: fmt(liquidoXml),
+      valorUnitario: fmt(unitarioXml, 4, 4),
     },
   };
 }
@@ -4142,12 +4164,17 @@ export async function render(raiz, ctx) {
       largura: '980px',
       corpo: `
         <div class="abas-filtro" role="tablist" style="margin-bottom:14px">
-          <button type="button" class="aba-filtro ativa" data-aba-form="cadastro"
+          <button type="button" class="aba-filtro ativa" data-aba-form="versus"
+            role="tab">Cadastro Versus XML</button>
+          <button type="button" class="aba-filtro" data-aba-form="cadastro"
             role="tab">Dados do Cadastro</button>
           <button type="button" class="aba-filtro" data-aba-form="xml"
             role="tab">Dados do XML</button>
         </div>
-        <div id="form-aba-cadastro">
+        <div id="form-aba-versus">
+          <div id="versus-conteudo" class="sub">Consultando o XML da nota no Radar XML…</div>
+        </div>
+        <div id="form-aba-cadastro" class="oculto">
         <div class="grade grade-3">
           ${campo('Data', 'data', (registro.data || new Date().toISOString()).slice(0, 10), 'date')}
           <label class="campo"><span>Loja</span>
@@ -4279,19 +4306,175 @@ export async function render(raiz, ctx) {
           ui.esc(erro.message || String(erro))}</span>`;
       }
     }
+    // Aba Cadastro Versus XML (primeira, somente leitura): topo com
+    // SKU/EAN/nome, comparativo no desenho do print e, embaixo, os
+    // detalhes do confronto reaproveitando dadosXmlDaLinha (mesma
+    // consulta da aba Dados do XML, sem consulta pesada nova).
+    let versusChave = '';
+    async function preencherAbaVersus() {
+      const alvo = corpo.querySelector('#versus-conteudo');
+      const valor = (nome) => corpo.querySelector(`[name="${nome}"]`)?.value.trim() || '';
+      const numForm = (nome, padrao) => {
+        const v = valor(nome);
+        if (v === '') return padrao ?? null;
+        // input type=number devolve ponto decimal (347.29); numero()
+        // remove pontos de milhar e transformaria em 34729.
+        const n = v.includes(',') ? numero(v) : Number(v);
+        return Number.isFinite(n) ? n : (padrao ?? null);
+      };
+      const linha = {
+        ...registro,
+        data: valor('data') || registro.data,
+        loja: valor('loja') || registro.loja,
+        loja_id: lojas.find((x) => x.nome === (valor('loja') || registro.loja))?.id
+          || registro.loja_id || null,
+        cod_fornecedor: valor('cod_fornecedor') || registro.cod_fornecedor,
+        fornecedor: valor('fornecedor') || registro.fornecedor,
+        numero_nf: valor('numero_nf') || registro.numero_nf,
+        serie_nf: valor('serie_nf') || registro.serie_nf,
+        sku: valor('sku') || registro.sku,
+        descricao: valor('descricao') || registro.descricao,
+        custo_anterior: numForm('custo_anterior', registro.custo_anterior),
+        margem_lucro: numForm('margem_lucro', registro.margem_lucro),
+        custo_atual: numForm('custo_atual', registro.custo_atual),
+        custo_gerencial: numForm('custo_gerencial', registro.custo_gerencial),
+        preco_online: numForm('preco_online', registro.preco_online),
+        preco_offline: numForm('preco_offline', registro.preco_offline),
+        embal_entrada: valor('embal_entrada') || registro.embal_entrada,
+        qtd_nf_entrada: numForm('qtd_nf_entrada', registro.qtd_nf_entrada),
+        valor_compra: numForm('valor_compra', registro.valor_compra),
+      };
+      const chave = JSON.stringify([linha.loja_id, linha.numero_nf, linha.serie_nf,
+        linha.cod_fornecedor, linha.sku, linha.descricao, linha.embal_entrada,
+        linha.qtd_nf_entrada, linha.valor_compra, linha.custo_atual]);
+      if (chave === versusChave) return;
+      versusChave = chave;
+      alvo.innerHTML = '<div class="sub">Consultando o XML da nota no Radar XML…</div>';
+      let r;
+      try {
+        r = await dadosXmlDaLinha(linha);
+      } catch (erro) {
+        versusChave = '';
+        alvo.innerHTML = `<span style="color:#b3261e">Erro ao consultar o XML: ${
+          ui.esc(erro.message || String(erro))}</span>`;
+        return;
+      }
+      if (chave !== versusChave) return;
+      const nota = r.nota;
+      const it = r.item;
+      const comp = comparativoErroEntrada(linha, it);
+      const eanReal = (...candidatos) => candidatos
+        .map((e) => soDig(e))
+        .find((e) => e.length >= 8 && e !== soDig(linha.sku)) || '—';
+      const ean = eanReal(referencias?.porSku.get(String(linha.sku || ''))?.ean,
+        it?.cEAN, it?.cEANTrib);
+      const fmtV = (v) => (v === null || v === undefined || v === ''
+        ? '—' : moeda(v));
+      const fmtN = (v, casas = 2) => (v === null || v === undefined || v === ''
+        ? '—' : Number(v).toLocaleString('pt-BR',
+          { minimumFractionDigits: casas, maximumFractionDigits: casas }));
+      const campoVersus = (rotulo, valorCampo, fundo) => `
+        <label class="campo" style="margin:0"><span>${ui.esc(rotulo)}</span>
+          <input type="text" readonly value="${ui.esc(valorCampo)}"
+            style="background:${fundo}"></label>`;
+      const linhaVersus = (rotulo, campos, fundo) => `
+        <div style="display:grid;grid-template-columns:170px repeat(4,minmax(130px,1fr));
+          gap:10px;align-items:end;margin-top:10px">
+          <span class="aba-filtro ativa" style="text-align:center;cursor:default">${
+            ui.esc(rotulo)}</span>
+          ${campos.map(([nome, v]) => campoVersus(nome, v, fundo)).join('')}
+        </div>`;
+      const detalhe = (rotulo, v) => `
+        <label class="campo" style="margin:0"><span>${ui.esc(rotulo)}</span>
+          <input type="text" readonly value="${ui.esc(v ?? '—')}"></label>`;
+      const dataFmt = linha.data
+        ? String(linha.data).slice(0, 10).split('-').reverse().join('/') : '—';
+      const statusCor = r.texto === 'XML OK' ? '#15803d'
+        : r.texto === 'ERRO DE ENTRADA' ? '#b3261e' : '#64748b';
+      const motivos = (r.motivos || []).filter(Boolean);
+      const analises = [r.analise?.quantidade, r.analise?.custo, r.analise?.impostos]
+        .filter(Boolean);
+      alvo.innerHTML = `
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:baseline">
+          <strong style="font-size:18px">SKU ${ui.esc(linha.sku || '—')}</strong>
+          <span>EAN ${ui.esc(ean)}</span>
+          <span>${ui.esc(linha.descricao || '—')}</span>
+          <strong style="color:${statusCor}">${ui.esc(r.texto || 'SEM XML')}</strong>
+        </div>
+        <div style="overflow-x:auto;padding-bottom:4px">
+          <div style="min-width:760px">
+            ${linhaVersus('Dados do Cadastro', [
+              ['EMBALAGEM ENTRADA', comp.cadastro.embalagem],
+              ['QTD NF ENTRADA', comp.cadastro.quantidade],
+              ['VALOR DA COMPRA', comp.cadastro.valorCompra],
+              ['VALOR UNITÁRIO', comp.cadastro.valorUnitario],
+            ], '#f5f0dc')}
+            ${linhaVersus('Dados do XML', [
+              ['UNIDADE', comp.xml.unidade],
+              ['QUANTIDADE', comp.xml.quantidade],
+              ['VALOR TOTAL', comp.xml.valorTotal],
+              ['VALOR UNITÁRIO', comp.xml.valorUnitario],
+            ], '#fff')}
+          </div>
+        </div>
+        ${it ? '' : `<div class="sub" style="margin-top:8px">${
+          ui.esc(r.detalhe || 'Item correspondente não identificado no XML.')}</div>`}
+        <h3 style="margin:18px 0 10px">Detalhes</h3>
+        <div class="grade grade-3">
+          ${detalhe('Status do confronto', r.texto || 'SEM XML')}
+          ${detalhe('Fornecedor', `${linha.cod_fornecedor || '—'} - ${
+            nota?.emitNome || linha.fornecedor || '—'}`)}
+          ${detalhe('NF / Série', `${nota?.nnf || linha.numero_nf || '—'} / ${
+            nota?.serie || linha.serie_nf || '—'}`)}
+          ${detalhe('Data', dataFmt)}
+          ${detalhe('Loja', linha.loja || '—')}
+          ${detalhe('Chave de acesso', nota?.chave || '—')}
+          ${detalhe('Custo anterior', fmtV(linha.custo_anterior))}
+          ${detalhe('Custo atual (NF)', fmtV(linha.custo_atual))}
+          ${detalhe('Custo gerencial', fmtV(linha.custo_gerencial))}
+          ${detalhe('Margem lucro (%)', fmtN(linha.margem_lucro))}
+          ${detalhe('Preço on-line', fmtV(linha.preco_online))}
+          ${detalhe('Preço off-line', fmtV(linha.preco_offline))}
+          ${detalhe('Item XML — código', it?.cProd || '—')}
+          ${detalhe('Item XML — descrição', it?.xProd || '—')}
+          ${detalhe('Item XML — EAN', eanReal(it?.cEAN, it?.cEANTrib))}
+          ${detalhe('CFOP / NCM', it ? `${it.cfop || '—'} / ${it.ncm || '—'}` : '—')}
+          ${detalhe('Valor do item XML', it ? fmtV(it.vProd) : '—')}
+          ${detalhe('Valor líquido XML', it ? fmtV(it.liquido) : '—')}
+          ${detalhe('BC ICMS / V. ICMS', it
+            ? `${fmtV(it.vBC || 0)} / ${fmtV(it.vICMS || 0)}` : '—')}
+          ${detalhe('Alíq. ICMS / Alíq. IPI', it
+            ? `${fmtN(it.pICMS || 0)}% / ${fmtN(it.pIPI || 0)}%` : '—')}
+          ${detalhe('V. IPI / ICMS ST', it
+            ? `${fmtV(it.vIPI || 0)} / ${fmtV(it.vICMSST || 0)}` : '—')}
+          ${detalhe('PIS / COFINS', it
+            ? `${fmtV(it.vPIS || 0)} / ${fmtV(it.vCOFINS || 0)}` : '—')}
+          ${detalhe('Desconto do item', it ? fmtV(it.vDesc || 0) : '—')}
+          ${detalhe('Natureza da operação', nota?.natOp || '—')}
+        </div>
+        ${r.detalhe ? `<div class="sub" style="margin-top:12px"><strong>Confronto:</strong> ${
+          ui.esc(r.detalhe)}</div>` : ''}
+        ${motivos.map((m) => `<div class="sub" style="margin-top:8px"><strong>Motivo:</strong> ${
+          ui.esc(m)}</div>`).join('')}
+        ${analises.map((a) => `<div class="sub" style="margin-top:8px">${ui.esc(a)}</div>`).join('')}`;
+    }
     for (const b of corpo.querySelectorAll('[data-aba-form]')) {
       b.addEventListener('click', () => {
         const aba = b.dataset.abaForm;
         for (const x of corpo.querySelectorAll('[data-aba-form]')) {
           x.classList.toggle('ativa', x === b);
         }
+        corpo.querySelector('#form-aba-versus')
+          .classList.toggle('oculto', aba !== 'versus');
         corpo.querySelector('#form-aba-cadastro')
           .classList.toggle('oculto', aba !== 'cadastro');
         corpo.querySelector('#form-aba-xml')
           .classList.toggle('oculto', aba !== 'xml');
+        if (aba === 'versus') preencherAbaVersus();
         if (aba === 'xml') preencherAbaXml();
       });
     }
+    preencherAbaVersus();
 
     corpo.querySelector('#salvar').addEventListener('click', async () => {
       const dados = {};
