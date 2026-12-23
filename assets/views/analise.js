@@ -66,7 +66,12 @@ function comparativoErroEntrada(linha, item) {
 
 const numero = (v) => {
   if (v === null || v === undefined || v === '') return null;
-  const n = Number(String(v).replace(/\./g, '').replace(',', '.'));
+  const s = String(v).trim();
+  // "1.234,56" (pt-BR) ou "1234.56" (ponto decimal): só tira o ponto como
+  // milhar quando há vírgula (ou quando é um milhar pt-BR sem centavos).
+  const bruto = s.includes(',') ? s.replace(/\./g, '').replace(',', '.')
+    : (/^\d{1,3}(\.\d{3})+$/.test(s) ? s.replace(/\./g, '') : s);
+  const n = Number(bruto);
   return Number.isFinite(n) ? n : null;
 };
 
@@ -93,7 +98,7 @@ const difOnAnt = (linha) => {
  * Exceção (16/12/2026): produto que NÃO é Curva A com centavos
  * ,55 a ,98 → ,99 (ou seja, ,55–,59 vira ,99 em vez de ,59).
  * Curva A: 80% do valor de venda de cada categoria no último mês
- * completo com valor (novembro/2026) — ver carregarReferencias(). */
+ * fechado com valor — ver carregarReferencias(). */
 function arredondar99(valor, curvaA = false) {
   const v = Number(valor) || 0;
   if (v <= 0) return 0;
@@ -287,12 +292,12 @@ const REGRAS = [
     titulo: 'Regra 02 — Categoria PERFUMARIA, produtos da Curva A da categoria',
     corpo: `
       <p>Curva A: produtos que concentram 80% do valor de venda da categoria
-        PERFUMARIA no último mês completo com valor (novembro/2026).</p>
+        PERFUMARIA no último mês fechado com valor.</p>
       <p><b>SUGESTÃO DIFERENÇA</b> = ((40/100) × Custo Atual) + Custo Atual.</p>
       <p><b>VALOR_TEMPORARIO</b> = ((40/100) × Custo Atual) + Custo Atual,
         com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).
         Produto que <b>não é Curva A</b> (Curva A = 80% do valor de venda de cada categoria
-        em novembro/2026, último mês completo com valor): centavos de ,55 a ,98 → ,99.</p>
+        no último mês fechado com valor): centavos de ,55 a ,98 → ,99.</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -306,7 +311,7 @@ const REGRAS = [
       <p><b>VALOR_TEMPORARIO</b> = ((50/100) × Custo Atual) + Custo Atual,
         com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).
         Produto que <b>não é Curva A</b> (Curva A = 80% do valor de venda de cada categoria
-        em novembro/2026, último mês completo com valor): centavos de ,55 a ,98 → ,99.</p>
+        no último mês fechado com valor): centavos de ,55 a ,98 → ,99.</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -320,7 +325,7 @@ const REGRAS = [
       <p><b>VALOR_TEMPORARIO</b> = ((40/100) × Custo Atual) + Custo Atual,
         com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).
         Produto que <b>não é Curva A</b> (Curva A = 80% do valor de venda de cada categoria
-        em novembro/2026, último mês completo com valor): centavos de ,55 a ,98 → ,99.</p>
+        no último mês fechado com valor): centavos de ,55 a ,98 → ,99.</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -334,7 +339,7 @@ const REGRAS = [
       <p><b>VALOR_TEMPORARIO</b> = ((20/100) × Custo Atual) + Custo Atual,
         com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).
         Produto que <b>não é Curva A</b> (Curva A = 80% do valor de venda de cada categoria
-        em novembro/2026, último mês completo com valor): centavos de ,55 a ,98 → ,99.</p>
+        no último mês fechado com valor): centavos de ,55 a ,98 → ,99.</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -353,7 +358,7 @@ const REGRAS = [
       <p><b>VALOR_TEMPORARIO</b> = mesmo cálculo da SUGESTÃO DIFERENÇA,
         com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).
         Produto que <b>não é Curva A</b> (Curva A = 80% do valor de venda de cada categoria
-        em novembro/2026, último mês completo com valor): centavos de ,55 a ,98 → ,99.</p>
+        no último mês fechado com valor): centavos de ,55 a ,98 → ,99.</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -372,7 +377,7 @@ const REGRAS = [
       <p><b>VALOR_TEMPORARIO</b> = mesmo cálculo da SUGESTÃO DIFERENÇA,
         com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).
         Produto que <b>não é Curva A</b> (Curva A = 80% do valor de venda de cada categoria
-        em novembro/2026, último mês completo com valor): centavos de ,55 a ,98 → ,99.</p>
+        no último mês fechado com valor): centavos de ,55 a ,98 → ,99.</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -391,7 +396,7 @@ const REGRAS = [
       <p><b>VALOR_TEMPORARIO</b> = mesmo cálculo da SUGESTÃO DIFERENÇA,
         com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).
         Produto que <b>não é Curva A</b> (Curva A = 80% do valor de venda de cada categoria
-        em novembro/2026, último mês completo com valor): centavos de ,55 a ,98 → ,99.</p>
+        no último mês fechado com valor): centavos de ,55 a ,98 → ,99.</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -410,7 +415,7 @@ const REGRAS = [
       <p><b>VALOR_TEMPORARIO</b> = mesmo cálculo da SUGESTÃO DIFERENÇA,
         com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).
         Produto que <b>não é Curva A</b> (Curva A = 80% do valor de venda de cada categoria
-        em novembro/2026, último mês completo com valor): centavos de ,55 a ,98 → ,99.</p>
+        no último mês fechado com valor): centavos de ,55 a ,98 → ,99.</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -585,7 +590,7 @@ ul.op{margin:0;padding-left:20px;line-height:1.8}
   ${kpi('Preço de venda', moeda(d.clicada?.preco), e(d.clicada?.nome || ''), false)}
   ${kpi('Custo', moeda(d.clicada?.custo), d.clicada?.margem != null ? `margem ${nu(d.clicada.margem, 2)}%` : 'sem margem', false)}
   ${kpi('Cobertura', cob(d.clicada?.cobertura), e(d.clicada?.nome || ''), false)}
-  ${kpi('Venda média/dia', nu(d.mediaTotal, 3), 'set–nov/2026, 4 lojas', false)}
+  ${kpi('Venda média/dia', nu(d.mediaTotal, 3), `${d.giroRotulo}, 4 lojas`, false)}
 </div>
 
 <div class="dois">
@@ -633,7 +638,7 @@ ul.op{margin:0;padding-left:20px;line-height:1.8}
     ${linhaSerie('Valor de Venda', d.vendaValor, fv)}
   </tbody></table></div>
   <div class="nota">Compra das notas de entrada (quantidade e valor por nota); venda mensal do produto.
-    Giro/cobertura: venda set–nov/2026 ÷ 91 dias; excesso acima de 45 dias, ruptura abaixo de 5 dias.</div></div>
+    Giro/cobertura: venda ${d.giroRotulo} ÷ ${d.giroDias} dias; excesso acima de 45 dias, ruptura abaixo de 5 dias.</div></div>
 
 ${d.notas.length ? `<div class="cartao"><h2>Últimas notas de entrada</h2><div class="rolagem">
   <table><thead><tr><th>Data</th><th>Loja</th><th>Nº NF</th><th>Fornecedor</th>
@@ -2339,9 +2344,42 @@ export async function render(raiz, ctx) {
   // uma vez por sessão e com cache no navegador por mês de referência.
   let referencias = null;
   let curvaAPromise = null;
-  const CURVA_ANO = 2026;
-  const CURVA_MES = 11; // novembro/2026, último mês completo com valor
-  const CURVA_CACHE = `analise-curva-a-${CURVA_ANO}-${CURVA_MES}-v1`;
+  // Último mês fechado com valor de venda — vem do banco, não é cravado no
+  // código: a Curva A e a janela do giro acompanham a virada do mês sozinhas.
+  let mesReferenciaCache;
+  async function mesReferenciaVendas() {
+    if (mesReferenciaCache !== undefined) return mesReferenciaCache;
+    const { data, error } = await sb.from('produto_vendas_mensais')
+      .select('ano, mes')
+      .not('valor_venda', 'is', null)
+      .gt('valor_venda', 0)
+      .order('ano', { ascending: false })
+      .order('mes', { ascending: false })
+      .limit(1).maybeSingle();
+    if (error) throw new Error(error.message);
+    mesReferenciaCache = data ? { ano: Number(data.ano), mes: Number(data.mes) } : null;
+    return mesReferenciaCache;
+  }
+  const chaveCurvaA = (ref) => `analise-curva-a-${ref.ano}-${ref.mes}-v1`;
+  function janelaGiroDe(ref) {
+    const janela = [];
+    if (!ref) return janela;
+    for (let i = 2; i >= 0; i--) {
+      const d = new Date(ref.ano, ref.mes - 1 - i, 1);
+      janela.push({ ano: d.getFullYear(), mes: d.getMonth() + 1 });
+    }
+    return janela;
+  }
+  const ROTULO_MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun',
+    'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  function rotuloGiro(janela) {
+    if (!janela.length) return '';
+    const a = janela[0];
+    const b = janela[janela.length - 1];
+    return `${ROTULO_MES[a.mes - 1]}–${ROTULO_MES[b.mes - 1]}/${b.ano}`;
+  }
+  const diasDaJanela = (janela) => janela.reduce(
+    (s, j) => s + new Date(j.ano, j.mes, 0).getDate(), 0);
 
   async function emParalelo(itens, limite, fn) {
     const resultados = new Array(itens.length);
@@ -2358,9 +2396,19 @@ export async function render(raiz, ctx) {
     return resultados;
   }
 
-  function lerCacheCurvaA() {
+  function lerCacheCurvaA(ref = null) {
     try {
-      const salvo = JSON.parse(localStorage.getItem(CURVA_CACHE) || '[]');
+      let bruto = ref ? localStorage.getItem(chaveCurvaA(ref)) : null;
+      if (bruto === null) {
+        // sem a referência: pega a chave mais recente do prefixo
+        let melhor = '';
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith('analise-curva-a-') && k > melhor) melhor = k;
+        }
+        bruto = melhor ? localStorage.getItem(melhor) : null;
+      }
+      const salvo = JSON.parse(bruto || '[]');
       return Array.isArray(salvo) && salvo.length ? new Set(salvo.map(String)) : null;
     } catch {
       return null;
@@ -2373,7 +2421,9 @@ export async function render(raiz, ctx) {
   // 19/12/2026 sem embed: 28.190 linhas de venda, 11.403 produtos,
   // 28 categorias, 3.358 SKUs na Curva A.
   async function buscarCurvaA() {
-    const cache = lerCacheCurvaA();
+    const ref = await mesReferenciaVendas();
+    if (!ref) return new Set();
+    const cache = lerCacheCurvaA(ref);
     if (cache) return cache;
 
     // 1) vendas do mês SEM embed (o embed de produtos causava o timeout),
@@ -2387,7 +2437,7 @@ export async function render(raiz, ctx) {
       for (;;) {
         let q = sb.from('produto_vendas_mensais')
           .select('id, produto_id, valor_venda')
-          .eq('ano', CURVA_ANO).eq('mes', CURVA_MES)
+          .eq('ano', ref.ano).eq('mes', ref.mes)
           .order('id').limit(1000);
         if (ultimoId) q = q.gt('id', ultimoId);
         else q = q.gte('id', limiteId(d));
@@ -2438,7 +2488,7 @@ export async function render(raiz, ctx) {
       }
     }
     try {
-      localStorage.setItem(CURVA_CACHE, JSON.stringify([...curvaA]));
+      localStorage.setItem(chaveCurvaA(ref), JSON.stringify([...curvaA]));
     } catch { /* cache é só aceleração; sem ele recalcula na próxima vez */ }
     return curvaA;
   }
@@ -4528,7 +4578,7 @@ export async function render(raiz, ctx) {
    * preço, cobertura, situação/oportunidade), compra x venda mês a mês
    * (compra das notas em preco_analises: qtd_nf_entrada/valor_compra;
    * venda de produto_vendas_mensais) e oportunidades (transferir, excesso,
-   * ruptura, preço <= custo). Giro: venda set–nov/2026 ÷ 91 dias;
+   * ruptura, preço <= custo). Giro: venda dos últimos 3 meses fechados ÷ dias da janela;
    * excesso > 45 dias, ruptura < 5 dias.
    */
   async function mostrarVendas(tr) {
@@ -4576,10 +4626,15 @@ export async function render(raiz, ctx) {
         { minimumFractionDigits: d, maximumFractionDigits: d });
       const cobFmt = (c) => (c == null ? 'sem giro' : c > 999 ? '>999 d' : `${nu(c)} d`);
 
-      // giro set–nov/2026 por loja
+      // giro dos últimos 3 meses fechados, por loja
+      const refVendas = await mesReferenciaVendas();
+      const giroJanela = janelaGiroDe(refVendas);
+      const giroChaves = new Set(giroJanela.map((j) => `${j.ano}-${j.mes}`));
+      const giroDias = diasDaJanela(giroJanela);
+      const giroRotulo = rotuloGiro(giroJanela);
       const giro = new Map();
       for (const v of vendas) {
-        if (v.ano === 2026 && v.mes >= 9 && v.mes <= 11) {
+        if (giroChaves.has(`${v.ano}-${v.mes}`)) {
           giro.set(v.loja_id, (giro.get(v.loja_id) || 0) + num(v.quantidade));
         }
       }
@@ -4592,7 +4647,7 @@ export async function render(raiz, ctx) {
         const custo = ultimaNota ? num(ultimaNota.custo_atual)
           : num(v.custo_reposicao) || num(v.custo_ultima_compra);
         const preco = num(v.preco_online);
-        const media = (giro.get(loja.id) || 0) / 91;
+        const media = (giro.get(loja.id) || 0) / (giroDias || 1);
         const cobertura = media > 0 ? estoque / media : null;
         let situacao = 'Saudável', cor = '#059669';
         if (estoque < 0) { situacao = 'Estoque negativo'; cor = '#dc2626'; }
@@ -4637,7 +4692,7 @@ export async function render(raiz, ctx) {
         if (l.preco <= 0 && l.estoque > 0) oportunidades.push(
           `${l.loja.nome} sem preço de venda com ${nu(l.estoque, 3)} un em estoque.`);
         if (l.media <= 0 && l.estoque > 0) oportunidades.push(
-          `${l.loja.nome} sem giro set–nov com ${nu(l.estoque, 3)} un (${brl(l.valorEstoque)}) parados.`);
+          `${l.loja.nome} sem giro ${giroRotulo} com ${nu(l.estoque, 3)} un (${brl(l.valorEstoque)}) parados.`);
       }
       if (!oportunidades.length) oportunidades.push(
         'Nenhuma oportunidade imediata: cobertura saudável nas lojas, sem excesso, ruptura ou preço no custo.');
@@ -4698,7 +4753,7 @@ export async function render(raiz, ctx) {
           ${kpi('Preço de venda', brl(clicada?.preco), ui.esc(clicada?.loja.nome || ''), false)}
           ${kpi('Custo', brl(clicada?.custo), clicada?.margem != null ? `margem ${nu(clicada.margem, 2)}%` : 'sem margem', false)}
           ${kpi('Cobertura', cobFmt(clicada?.cobertura), ui.esc(clicada?.loja.nome || ''), false)}
-          ${kpi('Venda média/dia', nu(mediaTotal, 3), 'set–nov/2026, 4 lojas', false)}
+          ${kpi('Venda média/dia', nu(mediaTotal, 3), `${giroRotulo}, 4 lojas`, false)}
         </div>
         <div style="display:grid;grid-template-columns:minmax(260px,1fr) 2fr;gap:14px;margin-bottom:14px">
           <div style="border:1px solid #e2e8f0;border-radius:14px;padding:16px;background:#fff">
@@ -4768,7 +4823,7 @@ export async function render(raiz, ctx) {
           </div>
           <div class="sub" style="margin-top:6px">Compra das notas de entrada
             (quantidade e valor por nota); venda mensal do produto.
-            Giro/cobertura: venda set–nov/2026 ÷ 91 dias; excesso acima de
+            Giro/cobertura: venda ${giroRotulo} ÷ ${giroDias} dias; excesso acima de
             45 dias, ruptura abaixo de 5 dias.</div>
         </div>`;
     } catch (erro) {
@@ -5123,9 +5178,14 @@ export async function render(raiz, ctx) {
       nomeDe('arm_marcas', prod.marca_id),
     ]);
 
+    const refVendas = await mesReferenciaVendas();
+    const giroJanela = janelaGiroDe(refVendas);
+    const giroChaves = new Set(giroJanela.map((j) => `${j.ano}-${j.mes}`));
+    const giroDias = diasDaJanela(giroJanela);
+    const giroRotulo = rotuloGiro(giroJanela);
     const giro = new Map();
     for (const v of vendas) {
-      if (v.ano === 2026 && v.mes >= 9 && v.mes <= 11) {
+      if (giroChaves.has(`${v.ano}-${v.mes}`)) {
         giro.set(v.loja_id, (giro.get(v.loja_id) || 0) + num(v.quantidade));
       }
     }
@@ -5136,7 +5196,7 @@ export async function render(raiz, ctx) {
       const custo = ultimaNota ? num(ultimaNota.custo_atual)
         : num(v.custo_reposicao) || num(v.custo_ultima_compra);
       const preco = num(v.preco_online);
-      const media = (giro.get(loja.id) || 0) / 91;
+      const media = (giro.get(loja.id) || 0) / (giroDias || 1);
       const cobertura = media > 0 ? estoque / media : null;
       let situacao = 'Saudável'; let cor = '#059669';
       if (estoque < 0) { situacao = 'Estoque negativo'; cor = '#dc2626'; }
@@ -5180,7 +5240,7 @@ export async function render(raiz, ctx) {
       if (l.preco <= 0 && l.estoque > 0) oportunidades.push(
         `${l.nome} sem preço de venda com ${nu(l.estoque, 3)} un em estoque.`);
       if (l.media <= 0 && l.estoque > 0) oportunidades.push(
-        `${l.nome} sem giro set–nov com ${nu(l.estoque, 3)} un (${moeda(l.valorEstoque)}) parados.`);
+        `${l.nome} sem giro ${giroRotulo} com ${nu(l.estoque, 3)} un (${moeda(l.valorEstoque)}) parados.`);
     }
     if (!oportunidades.length) oportunidades.push(
       'Nenhuma oportunidade imediata: cobertura saudável nas lojas, sem excesso, ruptura ou preço no custo.');
@@ -5219,6 +5279,7 @@ export async function render(raiz, ctx) {
       difOnAnt: difOnAnt(linha),
       porLoja, totalEstoque, totalValor, mediaTotal, clicada, lojaClicada: sel.loja,
       oportunidades, janela, compraQtd, compraValor, vendaQtd, vendaValor,
+      giroRotulo, giroDias,
       notas: notas.slice(0, 8),
       geradoEm: hoje.toLocaleString('pt-BR'),
     });
@@ -5545,7 +5606,7 @@ export async function render(raiz, ctx) {
         const preco_online = numero(pega('preco_online'));
 
         registros.push({
-          data: data || new Date().toISOString().slice(0, 10),
+          data: data || [new Date().getFullYear(), String(new Date().getMonth() + 1).padStart(2, '0'), String(new Date().getDate()).padStart(2, '0')].join('-'),
           loja: String(pega('loja') || '').trim() || null,
           cod_fornecedor: String(pega('cod_fornecedor') || '').trim() || null,
           fornecedor: String(pega('fornecedor') || '').trim() || null,
@@ -5565,6 +5626,33 @@ export async function render(raiz, ctx) {
       }
 
       if (!registros.length) { ui.toast('Nenhuma linha válida (SKU).', 'erro'); return; }
+
+      // Idempotência: o hash do arquivo identifica a importação. Se o mesmo
+      // arquivo já foi importado, pergunta se substitui as linhas anteriores
+      // em vez de duplicar tudo silenciosamente.
+      const bytes = await arquivo.arrayBuffer();
+      const digest = await crypto.subtle.digest('SHA-256', bytes);
+      const importacaoHash = [...new Uint8Array(digest)]
+        .map((b) => b.toString(16).padStart(2, '0')).join('');
+      let jaImportadas = 0;
+      {
+        const { count, error } = await sb.from('preco_analises')
+          .select('id', { count: 'exact', head: true })
+          .eq('importacao_hash', importacaoHash);
+        if (error) throw new Error(error.message);
+        jaImportadas = count || 0;
+      }
+      if (jaImportadas > 0) {
+        const substituir = window.confirm(
+          `Este mesmo arquivo já foi importado (${jaImportadas} linha(s)).\n`
+          + 'Clique OK para SUBSTITUIR essas linhas pelas novas, ou Cancelar para não importar.');
+        if (!substituir) { ui.toast('Importação cancelada.'); return; }
+        const { error } = await sb.from('preco_analises')
+          .delete().eq('importacao_hash', importacaoHash);
+        if (error) throw new Error(error.message);
+        ui.toast(`${jaImportadas} linha(s) antigas removidas; importando de novo…`);
+      }
+      for (const registro of registros) registro.importacao_hash = importacaoHash;
 
       let inseridos = 0;
       for (let i = 0; i < registros.length; i += 100) {
@@ -5972,11 +6060,11 @@ export async function render(raiz, ctx) {
   });
 
   // ---------------------------------------------------------------- filtros
-  let temporizador = null;
+  const temporizadores = new WeakMap();
   const aoDigitar = (campo, aplicar) => {
     campo.addEventListener('input', () => {
-      clearTimeout(temporizador);
-      temporizador = setTimeout(() => { aplicar(campo.value); desenhar(); }, 250);
+      clearTimeout(temporizadores.get(campo));
+      temporizadores.set(campo, setTimeout(() => { aplicar(campo.value); desenhar(); }, 250));
     });
   };
 

@@ -2,6 +2,9 @@
   "name": "analise-preco-relatorio",
   "private": true,
   "description": "Geração e envio diário do relatório de análise de preços",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
   "dependencies": {
     "nodemailer": "^6.9.14",
     "puppeteer": "^23.6.0"
