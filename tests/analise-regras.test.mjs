@@ -40,9 +40,9 @@ let r = calcularNovoPreco(linha({ cod_fornecedor: '14' }), 0, 12,
   { tabelado: { valor_venda: 15.35, valor_custo: 10 } });
 assert.deepEqual([r.regra, r.novo, r.diagnostico], [1, 15.35, 'CUSTO > TABELADO']);
 // Regra 02/03 PERFUMARIA Curva A / fora
-r = calcularNovoPreco(linha(), 0, 10, { categoria: 'PERFUMARIA', curvaA: true });
+r = calcularNovoPreco(linha(), 0, 10, { categoria: 'PERFUMARIA', curvaAPerfumaria: true });
 assert.deepEqual([r.regra, r.sugestao], [2, 14]);
-r = calcularNovoPreco(linha(), 0, 10, { categoria: 'PERFUMARIA', curvaA: false });
+r = calcularNovoPreco(linha(), 0, 10, { categoria: 'PERFUMARIA', curvaAPerfumaria: false, curvaA: true });
 assert.deepEqual([r.regra, r.sugestao], [3, 15]);
 // Regra 04 IOG +40%, 05 leite pasteurizado +20%
 r = calcularNovoPreco(linha(), 0, 10, { familia: 'IOGURTE' });
