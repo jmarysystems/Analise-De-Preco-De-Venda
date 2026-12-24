@@ -97,8 +97,8 @@ const difOnAnt = (linha) => {
  * ,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99.
  * Exceção (16/12/2026): produto que NÃO é Curva A com centavos
  * ,55 a ,98 → ,99 (ou seja, ,55–,59 vira ,99 em vez de ,59).
- * Curva A: 80% do valor de venda de cada categoria no último mês
- * fechado com valor — ver carregarReferencias(). */
+ * Curva A (arredondamento): tabela curva_a_holding_geral (80% do valor
+ * de venda da holding, últimos 3 meses fechados) — ver buscarCurvasA(). */
 function arredondar99(valor, curvaA = false) {
   const v = Number(valor) || 0;
   if (v <= 0) return 0;
@@ -132,7 +132,9 @@ function arredondar99Cima(valor) {
  *     acima do custo tabelado (ou null, e vale o diagnóstico normal).
  *   regra: número da regra aplicada (1–9; null sem custo atual). A tabela
  *     mostra esse número no botão da primeira coluna (no lugar do "+").
- * ctx: { categoria, familia, tabelado, curvaA } — ver contextoRegra().
+ * ctx: { categoria, familia, tabelado, curvaA, curvaAPerfumaria } —
+ * curvaA = curva_a_holding_geral (arredondamento); curvaAPerfumaria =
+ * curva_a_holding_perfumaria (regras 02/03). Ver contextoRegra().
  * Sem custo atual não há como calcular: sugestao e novo voltam null ("—"). */
 function calcularNovoPreco(linha, anterior, atual, ctx = {}) {
   const online = Number(linha.preco_online) || 0;
@@ -167,14 +169,14 @@ function calcularNovoPreco(linha, anterior, atual, ctx = {}) {
     }
   }
 
-  // Regra 02 — PERFUMARIA Curva A da categoria: custo + 40%.
-  if (temporario === null && categoria === 'PERFUMARIA' && ctx.curvaA) {
+  // Regra 02 — PERFUMARIA na Curva A da Holding Perfumaria: custo + 40%.
+  if (temporario === null && categoria === 'PERFUMARIA' && ctx.curvaAPerfumaria) {
     sugestao = precoPorMargem(40);
     temporario = arredondar99(sugestao, ctx.curvaA);
     regra = 2;
   }
 
-  // Regra 03 — PERFUMARIA fora da Curva A: custo + 50%.
+  // Regra 03 — PERFUMARIA fora da Curva A da Holding Perfumaria: +50%.
   if (temporario === null && categoria === 'PERFUMARIA') {
     sugestao = precoPorMargem(50);
     temporario = arredondar99(sugestao, ctx.curvaA);
@@ -289,15 +291,17 @@ const REGRAS = [
   },
   {
     numero: '02',
-    titulo: 'Regra 02 — Categoria PERFUMARIA, produtos da Curva A da categoria',
+    titulo: 'Regra 02 — Categoria PERFUMARIA, produtos da Curva A da Holding Perfumaria',
     corpo: `
-      <p>Curva A: produtos que concentram 80% do valor de venda da categoria
-        PERFUMARIA no último mês fechado com valor.</p>
+      <p>Curva A da Holding Perfumaria (tabela <b>curva_a_holding_perfumaria</b>):
+        produtos que concentram 80% do valor de venda da categoria PERFUMARIA
+        nas 4 lojas nos últimos 3 meses fechados.</p>
       <p><b>SUGESTÃO DIFERENÇA</b> = ((40/100) × Custo Atual) + Custo Atual.</p>
       <p><b>VALOR_TEMPORARIO</b> = ((40/100) × Custo Atual) + Custo Atual,
         com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).
-        Produto que <b>não é Curva A</b> (Curva A = 80% do valor de venda de cada categoria
-        no último mês fechado com valor): centavos de ,55 a ,98 → ,99.</p>
+        Produto que <b>não é Curva A da Holding Geral</b> (tabela
+        <b>curva_a_holding_geral</b> = 80% do valor de venda da holding nos
+        últimos 3 meses fechados): centavos de ,55 a ,98 → ,99.</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -305,13 +309,14 @@ const REGRAS = [
   },
   {
     numero: '03',
-    titulo: 'Regra 03 — Categoria PERFUMARIA, produtos que não fazem parte da Curva A da categoria',
+    titulo: 'Regra 03 — Categoria PERFUMARIA, produtos que não fazem parte da Curva A da Holding Perfumaria',
     corpo: `
       <p><b>SUGESTÃO DIFERENÇA</b> = ((50/100) × Custo Atual) + Custo Atual.</p>
       <p><b>VALOR_TEMPORARIO</b> = ((50/100) × Custo Atual) + Custo Atual,
         com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).
-        Produto que <b>não é Curva A</b> (Curva A = 80% do valor de venda de cada categoria
-        no último mês fechado com valor): centavos de ,55 a ,98 → ,99.</p>
+        Produto que <b>não é Curva A da Holding Geral</b> (tabela
+        <b>curva_a_holding_geral</b> = 80% do valor de venda da holding nos
+        últimos 3 meses fechados): centavos de ,55 a ,98 → ,99.</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -324,8 +329,9 @@ const REGRAS = [
       <p><b>SUGESTÃO DIFERENÇA</b> = ((40/100) × Custo Atual) + Custo Atual.</p>
       <p><b>VALOR_TEMPORARIO</b> = ((40/100) × Custo Atual) + Custo Atual,
         com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).
-        Produto que <b>não é Curva A</b> (Curva A = 80% do valor de venda de cada categoria
-        no último mês fechado com valor): centavos de ,55 a ,98 → ,99.</p>
+        Produto que <b>não é Curva A da Holding Geral</b> (tabela
+        <b>curva_a_holding_geral</b> = 80% do valor de venda da holding nos
+        últimos 3 meses fechados): centavos de ,55 a ,98 → ,99.</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -338,8 +344,9 @@ const REGRAS = [
       <p><b>SUGESTÃO DIFERENÇA</b> = ((20/100) × Custo Atual) + Custo Atual.</p>
       <p><b>VALOR_TEMPORARIO</b> = ((20/100) × Custo Atual) + Custo Atual,
         com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).
-        Produto que <b>não é Curva A</b> (Curva A = 80% do valor de venda de cada categoria
-        no último mês fechado com valor): centavos de ,55 a ,98 → ,99.</p>
+        Produto que <b>não é Curva A da Holding Geral</b> (tabela
+        <b>curva_a_holding_geral</b> = 80% do valor de venda da holding nos
+        últimos 3 meses fechados): centavos de ,55 a ,98 → ,99.</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -357,8 +364,9 @@ const REGRAS = [
       </ul>
       <p><b>VALOR_TEMPORARIO</b> = mesmo cálculo da SUGESTÃO DIFERENÇA,
         com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).
-        Produto que <b>não é Curva A</b> (Curva A = 80% do valor de venda de cada categoria
-        no último mês fechado com valor): centavos de ,55 a ,98 → ,99.</p>
+        Produto que <b>não é Curva A da Holding Geral</b> (tabela
+        <b>curva_a_holding_geral</b> = 80% do valor de venda da holding nos
+        últimos 3 meses fechados): centavos de ,55 a ,98 → ,99.</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -376,8 +384,9 @@ const REGRAS = [
       </ul>
       <p><b>VALOR_TEMPORARIO</b> = mesmo cálculo da SUGESTÃO DIFERENÇA,
         com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).
-        Produto que <b>não é Curva A</b> (Curva A = 80% do valor de venda de cada categoria
-        no último mês fechado com valor): centavos de ,55 a ,98 → ,99.</p>
+        Produto que <b>não é Curva A da Holding Geral</b> (tabela
+        <b>curva_a_holding_geral</b> = 80% do valor de venda da holding nos
+        últimos 3 meses fechados): centavos de ,55 a ,98 → ,99.</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -395,8 +404,9 @@ const REGRAS = [
       </ul>
       <p><b>VALOR_TEMPORARIO</b> = mesmo cálculo da SUGESTÃO DIFERENÇA,
         com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).
-        Produto que <b>não é Curva A</b> (Curva A = 80% do valor de venda de cada categoria
-        no último mês fechado com valor): centavos de ,55 a ,98 → ,99.</p>
+        Produto que <b>não é Curva A da Holding Geral</b> (tabela
+        <b>curva_a_holding_geral</b> = 80% do valor de venda da holding nos
+        últimos 3 meses fechados): centavos de ,55 a ,98 → ,99.</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -414,8 +424,9 @@ const REGRAS = [
       </ul>
       <p><b>VALOR_TEMPORARIO</b> = mesmo cálculo da SUGESTÃO DIFERENÇA,
         com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).
-        Produto que <b>não é Curva A</b> (Curva A = 80% do valor de venda de cada categoria
-        no último mês fechado com valor): centavos de ,55 a ,98 → ,99.</p>
+        Produto que <b>não é Curva A da Holding Geral</b> (tabela
+        <b>curva_a_holding_geral</b> = 80% do valor de venda da holding nos
+        últimos 3 meses fechados): centavos de ,55 a ,98 → ,99.</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -2337,16 +2348,14 @@ export async function render(raiz, ctx) {
 
   // ------------------------------------------- dados de apoio (regras 01–09)
   // categoria/família por SKU e preço tabelado da NORSA — carregados a
-  // cada carga da tela. A Curva A é separada: a consulta antiga com embed
-  // de produtos em produto_vendas_mensais estourava o statement timeout
-  // (19/12/2026, aviso "dados de apoio não carregaram") e degradava as
-  // regras 02/03 e o arredondamento. Agora ela é calculada sem embed,
-  // em segundo plano (a tabela abre já e redesenha quando a curva chega),
-  // uma vez por sessão e com cache no navegador por mês de referência.
+  // cada carga da tela. A Curva A vem das tabelas curva_a_holding_geral
+  // e curva_a_holding_perfumaria (24/12/2026), em segundo plano (a tabela
+  // abre já e redesenha quando as curvas chegam), uma vez por sessão e
+  // com cache no navegador.
   let referencias = null;
   let curvaAPromise = null;
   // Último mês fechado com valor de venda — vem do banco, não é cravado no
-  // código: a Curva A e a janela do giro acompanham a virada do mês sozinhas.
+  // código: a janela do giro acompanha a virada do mês sozinha.
   let mesReferenciaCache;
   async function mesReferenciaVendas() {
     if (mesReferenciaCache !== undefined) return mesReferenciaCache;
@@ -2361,7 +2370,7 @@ export async function render(raiz, ctx) {
     mesReferenciaCache = data ? { ano: Number(data.ano), mes: Number(data.mes) } : null;
     return mesReferenciaCache;
   }
-  const chaveCurvaA = (ref) => `analise-curva-a-${ref.ano}-${ref.mes}-v1`;
+  const chaveCurvaA = (tabela) => `analise-${tabela}-v1`;
   function janelaGiroDe(ref) {
     const janela = [];
     if (!ref) return janela;
@@ -2397,117 +2406,55 @@ export async function render(raiz, ctx) {
     return resultados;
   }
 
-  function lerCacheCurvaA(ref = null) {
+  function lerCacheCurvaA(tabela) {
     try {
-      let bruto = ref ? localStorage.getItem(chaveCurvaA(ref)) : null;
-      if (bruto === null) {
-        // sem a referência: pega a chave mais recente do prefixo
-        let melhor = '';
-        for (let i = 0; i < localStorage.length; i++) {
-          const k = localStorage.key(i);
-          if (k && k.startsWith('analise-curva-a-') && k > melhor) melhor = k;
-        }
-        bruto = melhor ? localStorage.getItem(melhor) : null;
-      }
-      const salvo = JSON.parse(bruto || '[]');
+      const salvo = JSON.parse(localStorage.getItem(chaveCurvaA(tabela)) || '[]');
       return Array.isArray(salvo) && salvo.length ? new Set(salvo.map(String)) : null;
     } catch {
       return null;
     }
   }
 
-  // Curva A geral (todas as categorias): produtos que, ordenados pelo
-  // valor de venda do mês de referência (soma das lojas por produto),
-  // acumulam 80% do valor de venda da própria categoria. Conferido em
-  // 19/12/2026 sem embed: 28.190 linhas de venda, 11.403 produtos,
-  // 28 categorias, 3.358 SKUs na Curva A.
-  async function buscarCurvaA() {
-    const ref = await mesReferenciaVendas();
-    if (!ref) return new Set();
-    const cache = lerCacheCurvaA(ref);
-    if (cache) return cache;
-
-    // 1) vendas do mês SEM embed (o embed de produtos causava o timeout),
-    // paginadas por chave em 16 partições pelo 1º dígito hexadecimal do
-    // id, 4 partições em paralelo.
-    const particoes = '0123456789abcdef'.split('');
-    const limiteId = (d) => `${d}0000000-0000-0000-0000-000000000000`;
-    const porParticao = await emParalelo(particoes, 4, async (d, i) => {
-      const linhasVenda = [];
-      let ultimoId = null;
-      for (;;) {
-        let q = sb.from('produto_vendas_mensais')
-          .select('id, produto_id, valor_venda')
-          .eq('ano', ref.ano).eq('mes', ref.mes)
-          .order('id').limit(1000);
-        if (ultimoId) q = q.gt('id', ultimoId);
-        else q = q.gte('id', limiteId(d));
-        if (i < particoes.length - 1) q = q.lt('id', limiteId(particoes[i + 1]));
-        const { data, error } = await q;
-        if (error) throw new Error(error.message);
-        if (!data || !data.length) break;
-        linhasVenda.push(...data);
-        ultimoId = data[data.length - 1].id;
-        if (data.length < 1000) break;
-      }
-      return linhasVenda;
-    });
-    const vendaPorProduto = new Map();
-    for (const v of porParticao.flat()) {
-      vendaPorProduto.set(v.produto_id,
-        (vendaPorProduto.get(v.produto_id) || 0) + (Number(v.valor_venda) || 0));
-    }
-
-    // 2) sku/categoria dos produtos vendidos, em lotes de 200 ids.
-    const ids = [...vendaPorProduto.keys()];
-    const lotes = [];
-    for (let i = 0; i < ids.length; i += 200) lotes.push(ids.slice(i, i + 200));
-    const porLote = await emParalelo(lotes, 6, async (lote) => {
-      const { data, error } = await sb.from('produtos')
-        .select('id, sku, categoria_id')
-        .in('id', lote);
+  // Curva A vem das tabelas da Holding (24/12/2026): geral p/ a exceção
+  // do arredondamento, perfumaria p/ as regras 02/03. Paginado (cap 1000).
+  async function buscarTabelaCurvaA(tabela) {
+    const skus = new Set();
+    for (let de = 0; ; de += 1000) {
+      const { data, error } = await sb.from(tabela)
+        .select('sku').order('posicao').range(de, de + 999);
       if (error) throw new Error(error.message);
-      return data || [];
-    });
+      for (const r of data || []) if (r.sku) skus.add(String(r.sku));
+      if (!data || data.length < 1000) break;
+    }
+    if (skus.size) {
+      try { localStorage.setItem(chaveCurvaA(tabela), JSON.stringify([...skus])); }
+      catch { /* cache é só aceleração */ }
+    }
+    return skus;
+  }
 
-    const porCategoria = new Map();
-    for (const p of porLote.flat()) {
-      const valor = vendaPorProduto.get(p.id) || 0;
-      if (!p.categoria_id || !p.sku || valor <= 0) continue;
-      if (!porCategoria.has(p.categoria_id)) porCategoria.set(p.categoria_id, []);
-      porCategoria.get(p.categoria_id).push({ sku: String(p.sku), valor });
-    }
-    const curvaA = new Set();
-    for (const itens of porCategoria.values()) {
-      itens.sort((a, b) => b.valor - a.valor);
-      const total = itens.reduce((soma, x) => soma + x.valor, 0);
-      let acumulado = 0;
-      for (const item of itens) {
-        acumulado += item.valor;
-        curvaA.add(item.sku);
-        if (acumulado >= total * 0.8) break;
-      }
-    }
-    try {
-      localStorage.setItem(chaveCurvaA(ref), JSON.stringify([...curvaA]));
-    } catch { /* cache é só aceleração; sem ele recalcula na próxima vez */ }
-    return curvaA;
+  async function buscarCurvasA() {
+    const [geral, perfumaria] = await Promise.all([
+      buscarTabelaCurvaA('curva_a_holding_geral'),
+      buscarTabelaCurvaA('curva_a_holding_perfumaria'),
+    ]);
+    return { geral, perfumaria };
   }
 
   // Uma tentativa + uma repetição; falha não derruba a tabela, só avisa
   // que a Curva A ficou de fora (regras 02/03 e arredondamento).
   function carregarCurvaA() {
     if (!curvaAPromise) {
-      curvaAPromise = buscarCurvaA()
+      curvaAPromise = buscarCurvasA()
         .catch(async () => {
           await new Promise((ok) => { setTimeout(ok, 1000); });
-          return buscarCurvaA();
+          return buscarCurvasA();
         })
         .catch((erro) => {
           curvaAPromise = null;
-          ui.toast(`Aviso: Curva A não carregou (${erro.message}). `
+          ui.toast(`Aviso: Curva A da Holding não carregou (${erro.message}). `
             + 'Recarregue a página para tentar de novo.', 'erro');
-          return new Set();
+          return { geral: new Set(), perfumaria: new Set() };
         });
     }
     return curvaAPromise;
@@ -2515,15 +2462,21 @@ export async function render(raiz, ctx) {
 
   // Imprimir/exportar/CP esperam a Curva A para não sair com regra errada.
   async function aguardarCurvaA() {
-    const curvaA = await carregarCurvaA();
-    if (curvaA.size && referencias) referencias.curvaA = curvaA;
+    const curvas = await carregarCurvaA();
+    if (curvas.geral.size && referencias) {
+      referencias.curvaA = curvas.geral;
+      referencias.curvaAPerfumaria = curvas.perfumaria;
+    }
   }
 
   async function carregarReferencias() {
     const refs = {
       porSku: new Map(), tabeladoPorProduto: new Map(), tabeladoPorSku: new Map(),
       curvaA: referencias?.curvaA?.size ? referencias.curvaA
-        : (lerCacheCurvaA() || new Set()),
+        : (lerCacheCurvaA('curva_a_holding_geral') || new Set()),
+      curvaAPerfumaria: referencias?.curvaAPerfumaria?.size
+        ? referencias.curvaAPerfumaria
+        : (lerCacheCurvaA('curva_a_holding_perfumaria') || new Set()),
     };
     try {
       // 1) produtos dos SKUs da tela -> categoria_id / familia_id
@@ -2606,10 +2559,11 @@ export async function render(raiz, ctx) {
 
     // 3) Curva A em segundo plano: quando chegar, redesenha mantendo a
     // quantidade exibida. Com cache ela já veio preenchida acima.
-    if (!refs.curvaA.size) {
-      carregarCurvaA().then((curvaA) => {
-        if (curvaA.size && referencias === refs) {
-          referencias.curvaA = curvaA;
+    if (!refs.curvaA.size || !refs.curvaAPerfumaria.size) {
+      carregarCurvaA().then((curvas) => {
+        if (curvas.geral.size && referencias === refs) {
+          referencias.curvaA = curvas.geral;
+          referencias.curvaAPerfumaria = curvas.perfumaria;
           desenhar(true);
         }
       });
@@ -3417,7 +3371,7 @@ export async function render(raiz, ctx) {
   function contextoRegra(l) {
     const refs = referencias || {
       porSku: new Map(), tabeladoPorProduto: new Map(), tabeladoPorSku: new Map(),
-      curvaA: new Set(),
+      curvaA: new Set(), curvaAPerfumaria: new Set(),
     };
     const prod = refs.porSku.get(String(l.sku || '')) || {};
     const tabelado = String(l.cod_fornecedor || '').trim() === '14'
@@ -3425,7 +3379,8 @@ export async function render(raiz, ctx) {
         || refs.tabeladoPorSku.get(String(l.sku || '')) || null)
       : null;
     return { categoria: prod.categoria || '', familia: prod.familia || '', tabelado,
-      curvaA: refs.curvaA.has(String(l.sku || '')) };
+      curvaA: refs.curvaA.has(String(l.sku || '')),
+      curvaAPerfumaria: refs.curvaAPerfumaria.has(String(l.sku || '')) };
   }
 
   // opções de Categoria/Subcategoria/Família a partir dos produtos da tela;
