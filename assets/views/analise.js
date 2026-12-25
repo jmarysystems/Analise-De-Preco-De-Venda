@@ -869,7 +869,7 @@ export async function render(raiz, ctx) {
           <button type="button" class="botao-pequeno" id="exportar">Exportar Excel</button>
           <button type="button" class="botao-pequeno" id="copiar-filtradas"
             title="Copia todas as linhas filtradas no formato do CP, uma por linha">CP filtradas</button>
-          <button type="button" class="botao-pequeno" id="exportar-resumo">Exportar Resumo</button>
+          <button type="button" class="botao-pequeno" id="nova-sugestao" title="Gera a sugestão de novo preço de venda do dia selecionado e abre o relatório">Nova Sugestão</button>
         </div>
       </div>
 
@@ -5920,77 +5920,346 @@ export async function render(raiz, ctx) {
     }
   });
 
-  // ---------------------------------------------------------- exportar resumo
-  // Planilha modelo "AJUSTE DE PREÇO - MODELO" (aba RESUMO), cópia em
-  // assets/modelo-resumo.xlsx: preenche Loja (D), SKU (E), Descrição (F),
-  // Custo = CUSTO ATUAL (H) e Preço de Venda = NOVO PREÇO (J) de todos os
-  // produtos com NOVO PREÇO > 0 da data selecionada (linhas filtradas),
-  // gera o Excel e publica no repositório temporario, abrindo o link.
-  raiz.querySelector('#exportar-resumo')?.addEventListener('click', async () => {
+  // ---------------------------------------------------------- nova sugestão
+  // Substitui o antigo Exportar Resumo (25/12/2026): gera o relatório
+  // "Sugestão de novo preço de venda" do dia selecionado, no mesmo
+  // critério do HTML de 23/12/2026 — preço-base pelas regras 01–09,
+  // ajustado por estoque da loja, vendas dos últimos 3 meses fechados,
+  // cobertura, variação de custo e margem atual, com a coluna
+  // "Motivo do valor sugerido" — publica o HTML standalone no
+  // repositório temporario e abre o link quando responder 200.
+  raiz.querySelector('#nova-sugestao')?.addEventListener('click', async (ev) => {
     if (ocupado) return;
     ocupado = true;
+    const botao = ev.currentTarget;
+    const rotuloOriginal = botao.textContent;
+    // Abre a aba já no clique (senão o navegador bloqueia o popup
+    // depois das consultas/publicação) e aponta para o link no fim.
+    const janela = window.open('about:blank', '_blank');
+    if (janela) {
+      janela.document.write('<title>Nova Sugestão</title>'
+        + '<p style="font-family:Arial,sans-serif;padding:24px">'
+        + 'Gerando a sugestão de novo preço de venda…</p>');
+    }
     try {
+      botao.disabled = true;
+      botao.textContent = 'Gerando…';
+      const dataSel = campoData.value || dataFiltro || await ultimoDiaComDados();
+      if (!dataSel) throw new Error('Selecione um dia com dados na Análise.');
+      if (!linhas.some((l) => String(l.data || '').slice(0, 10) === dataSel)) {
+        await carregarDia(dataSel);
+      }
       await aguardarCurvaA();
-      const lista = filtradas()
-        .map((l) => ({ l, np: calcularNovoPreco(l, Number(l.custo_anterior) || 0,
-          Number(l.custo_atual) || 0, contextoRegra(l)) }))
-        .filter(({ np }) => np.novo !== null && np.novo > 0);
-      if (!lista.length) {
-        ui.toast('Nenhum produto com NOVO PREÇO > 0 na data selecionada.', 'erro');
-        return;
+      const doDia = linhas.filter((l) => !linhasOcultas.has(l.id)
+        && String(l.data || '').slice(0, 10) === dataSel)
+        .sort((a, b) => String(a.loja || '').localeCompare(String(b.loja || ''), 'pt-BR')
+          || String(a.sku || '').localeCompare(String(b.sku || ''), 'pt-BR', { numeric: true }));
+      if (!doDia.length) {
+        throw new Error(`Nenhuma linha da Análise em ${dataBR(dataSel)}.`);
       }
-      ui.toast(`Gerando resumo com ${lista.length} produto(s)…`);
+      ui.toast(`Gerando Nova Sugestão de ${dataBR(dataSel)} com ${doDia.length} linha(s)…`);
 
-      if (!window.ExcelJS) {
-        await new Promise((ok, erro) => {
-          const s = document.createElement('script');
-          s.src = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
-          s.onload = ok; s.onerror = erro;
-          document.head.appendChild(s);
-        });
-      }
-      const modelo = await fetch('assets/modelo-resumo.xlsx?v=20261214a');
-      if (!modelo.ok) throw new Error('Modelo do resumo não encontrado.');
-      const livro = new window.ExcelJS.Workbook();
-      await livro.xlsx.load(await modelo.arrayBuffer());
-      livro.created = new Date();
-      livro.modified = new Date();
-      const ws = livro.getWorksheet('RESUMO') || livro.worksheets[0];
+      const produtoIdDe = (l) => l.produto_id
+        || referencias?.porSku.get(String(l.sku || ''))?.produto_id || null;
+      const produtoIds = [...new Set(doDia.map(produtoIdDe).filter(Boolean))];
+      const lotes = (lista, tamanho) => {
+        const partes = [];
+        for (let i = 0; i < lista.length; i += tamanho) {
+          partes.push(lista.slice(i, i + tamanho));
+        }
+        return partes;
+      };
 
-      const dataSel = raiz.querySelector('#filtro-data')?.value
-        || lista.map(({ l }) => String(l.data).slice(0, 10)).sort().pop();
-      if (dataSel) {
-        const [a, m, d] = dataSel.split('-').map(Number);
-        ws.getCell('B8').value = new Date(a, m - 1, d);
+      // Estoque da loja (PPE) e vendas dos últimos 3 meses fechados.
+      const estoquePorChave = new Map();
+      for (const lote of lotes(produtoIds, 80)) {
+        const { data, error } = await sb.from('produto_por_estabelecimento')
+          .select('produto_id, loja_id, estoque').in('produto_id', lote);
+        if (error) throw new Error(error.message);
+        for (const r of data || []) {
+          estoquePorChave.set(`${r.produto_id}|${r.loja_id}`, r.estoque);
+        }
       }
-      lista.forEach(({ l, np }, i) => {
-        const r = 9 + i;
-        ws.getCell(`D${r}`).value = siglaLoja(l.loja);
-        ws.getCell(`E${r}`).value = Number(l.sku) || l.sku || '';
-        ws.getCell(`F${r}`).value = l.descricao || '';
-        ws.getCell(`H${r}`).value = Number(l.custo_atual) || 0;
-        ws.getCell(`J${r}`).value = Number(np.novo.toFixed(2));
-        ws.getCell(`L${r}`).value = { formula: `IFERROR(J${r}-H${r})` };
-        ws.getCell(`N${r}`).value = { formula: `IFERROR((L${r}/J${r})*100)` };
-        ws.getCell(`P${r}`).value = { formula: `IFERROR((L${r}/H${r})*100)` };
-        ws.getCell(`X${r}`).value = { formula: `IFERROR(V${r}+H${r})` };
+      const refVendas = await mesReferenciaVendas();
+      const janelaVendas = janelaGiroDe(refVendas);
+      const rotuloVendas = rotuloGiro(janelaVendas) || 'últimos 3 meses fechados';
+      const diasVendas = diasDaJanela(janelaVendas) || 91;
+      const vendasPorChave = new Map();
+      if (janelaVendas.length) {
+        const filtroMeses = janelaVendas
+          .map((j) => `and(ano.eq.${j.ano},mes.eq.${j.mes})`).join(',');
+        for (const lote of lotes(produtoIds, 50)) {
+          const { data, error } = await sb.from('produto_vendas_mensais')
+            .select('produto_id, loja_id, quantidade, valor_venda')
+            .in('produto_id', lote).or(filtroMeses);
+          if (error) throw new Error(error.message);
+          for (const r of data || []) {
+            const chave = `${r.produto_id}|${r.loja_id}`;
+            const atual = vendasPorChave.get(chave) || { qtd: 0, valor: 0 };
+            atual.qtd += Number(r.quantidade) || 0;
+            atual.valor += Number(r.valor_venda) || 0;
+            vendasPorChave.set(chave, atual);
+          }
+        }
+      }
+
+      const numFmt = (v, casas = 2) => (v === null || v === undefined
+        ? '—' : Number(v).toLocaleString('pt-BR', {
+          minimumFractionDigits: casas, maximumFractionDigits: casas }));
+      const pctFmt = (v) => (v === null || v === undefined ? '—' : `${numFmt(v, 1)}%`);
+      const passoPreco = (preco, direcao) => {
+        const valores = [];
+        for (let b = Math.max(0, Math.floor(preco) - 2); b <= Math.floor(preco) + 2; b++) {
+          for (const c of [0.49, 0.59, 0.99]) valores.push(Math.round((b + c) * 100) / 100);
+        }
+        const ordenados = [...new Set(valores)].sort((a, b) => a - b);
+        if (direcao > 0) return ordenados.find((v) => v > preco + 0.001) ?? preco;
+        return [...ordenados].reverse().find((v) => v < preco - 0.001) ?? preco;
+      };
+      const textoRegra = (l, np, ctx) => {
+        const alvo = Number(l.margem_lucro) || 0;
+        const praticada = Number(l.margem_praticada) || 0;
+        const margemPratAlvo = praticada > 0 ? praticada : (alvo > 0 ? alvo : 45);
+        const rotuloPratAlvo = praticada > 0 ? 'praticada' : (alvo > 0 ? 'alvo' : 'padrão 45%');
+        switch (np.regra) {
+          case 1: return 'Regra 01 NORSA: venda tabelada, sem arredondar';
+          case 2: return 'Regra 02 Perfumaria Curva A Holding: custo +40%';
+          case 3: return 'Regra 03 Perfumaria fora Curva A Holding: custo +50%';
+          case 4: return 'Regra 04 família IOG: custo +40%';
+          case 5: return 'Regra 05 leite pasteurizado: custo +20%';
+          case 6: return `Regra 06 ${ctx.categoria}: margem ${rotuloPratAlvo} ${numFmt(margemPratAlvo, 1)}% sobre custo`;
+          case 7: return `Regra 07 ${ctx.categoria}: margem ${rotuloPratAlvo} ${numFmt(margemPratAlvo, 1)}% sobre custo`;
+          case 8: return `Regra 08 PEPSICO: margem ${numFmt(margemPratAlvo, 1)}% sobre custo`;
+          case 9: {
+            const m = alvo > 0 ? alvo : (praticada > 0 ? praticada : 45);
+            const rotulo = alvo > 0 ? 'alvo' : (praticada > 0 ? 'praticada' : 'padrão 45%');
+            return `Regra 09: margem ${rotulo} ${numFmt(m, 1)}% sobre custo`;
+          }
+          default: return 'Sem regra (sem custo atual)';
+        }
+      };
+
+      const itens = doDia.map((l) => {
+        const ctx = contextoRegra(l);
+        const prod = referencias?.porSku.get(String(l.sku || '')) || {};
+        const anterior = Number(l.custo_anterior) || 0;
+        const atual = Number(l.custo_atual) || 0;
+        const online = Number(l.preco_online) || 0;
+        const alvo = Number(l.margem_lucro) || 0;
+        const np = calcularNovoPreco(l, anterior, atual, ctx);
+        // NOVO PREÇO 0 = preço da regra igual ao on-line.
+        const base = np.novo === null ? null : (np.novo === 0 ? online : np.novo);
+        const chave = `${produtoIdDe(l)}|${lojaIdDe(l)}`;
+        const estoqueBruto = estoquePorChave.get(chave);
+        const estoque = estoqueBruto === undefined || estoqueBruto === null
+          ? null : Number(estoqueBruto);
+        const vendas = vendasPorChave.get(chave) || { qtd: 0, valor: 0 };
+        const vendaDia = vendas.qtd ? vendas.qtd / diasVendas : 0;
+        const cobertura = estoque !== null && vendaDia > 0 ? estoque / vendaDia : null;
+        const margemAtual = online > 0 && atual > 0 ? (online - atual) / online * 100 : null;
+        const varCusto = anterior > 0 && atual > 0 ? (atual - anterior) / anterior * 100 : null;
+        let sugestao = base;
+        let acao = 'manter regra';
+        const motivos = [];
+        if (base === null) {
+          sugestao = online > 0 ? online : null;
+          acao = 'revisar cadastro';
+          motivos.push('Sem custo atual válido: manter preço on-line e revisar entrada/cadastro antes de alterar');
+        } else {
+          motivos.push(`${textoRegra(l, np, ctx)}; bruto ${moeda(np.sugestao)} → ${moeda(base)}`);
+          if (online > 0) motivos.push(`on-line ${moeda(online)}, margem atual ${pctFmt(margemAtual)}`);
+          if (varCusto !== null && Math.abs(varCusto) >= 1) {
+            motivos.push(`custo ${varCusto > 0 ? 'subiu' : 'caiu'} ${pctFmt(Math.abs(varCusto))} (${moeda(anterior)} → ${moeda(atual)})`);
+          }
+          if (ctx.curvaA) motivos.push('Curva A Holding Geral: item de giro, evitar salto acima da regra');
+          if (ctx.curvaAPerfumaria && ctx.categoria.toUpperCase() === 'PERFUMARIA') {
+            motivos.push('Curva A Perfumaria');
+          }
+          const desc = String(l.descricao || '').toUpperCase();
+          const categoria = ctx.categoria.toUpperCase();
+          let mercado = '';
+          if (categoria === 'HORTIFRUTI' && ['TOMATE', 'CEBOLA', 'BATATA'].some((x) => desc.includes(x))) {
+            mercado = 'mercado dez/26 pressionado (IPCA-15 tomate +16,52%, cebola +15,76%, batata +11,81%): repasse pela regra é defensável, sem desconto adicional';
+          } else if (desc.includes('LEITE') && (desc.includes('LONGA VIDA') || desc.includes(' UHT'))) {
+            mercado = 'mercado: leite longa vida caiu 2,11% no IPCA-15 dez/26: não forçar alta além da regra';
+          } else if (desc.includes('CAFE') || desc.includes('CAFÉ')) {
+            mercado = 'mercado: café moído caiu 0,99% no IPCA-15 dez/26: segurar repasse extra';
+          } else if (categoria === 'PERFUMARIA') {
+            mercado = 'mercado on-line/farmácias muito promocional em perfumaria/fraldas: preço precisa ser competitivo por unidade';
+          } else if (String(l.cod_fornecedor || '').trim() === '14') {
+            mercado = 'bebidas NORSA: referência externa Coca-Cola 2L em supermercados cerca de R$ 9,50–13,00; tabelado manda';
+          } else if (categoria === 'HORTIFRUTI') {
+            mercado = 'FLV Fortaleza/cesta em alta forte em 2026: margem precisa acompanhar custo, mas giro e perda limitam salto';
+          }
+          if (mercado) motivos.push(mercado);
+          if (estoque !== null) {
+            motivos.push(`estoque loja ${numFmt(estoque)}; vendas ${rotuloVendas} ${numFmt(vendas.qtd, 0)} un (${moeda(vendas.valor)})`
+              + (cobertura !== null ? `; cobertura ~${numFmt(cobertura, 0)} dias` : ''));
+          } else {
+            motivos.push(`sem estoque PPE localizado; vendas ${rotuloVendas} ${numFmt(vendas.qtd, 0)} un`);
+          }
+          if (np.regra === 1) {
+            acao = online !== base ? 'aplicar tabelado' : 'manter';
+            const custoTabela = Number(ctx.tabelado?.valor_custo) || 0;
+            if (custoTabela > 0 && atual > custoTabela) {
+              motivos.push(`atenção: custo atual acima do custo tabelado ${moeda(custoTabela)}`);
+            }
+          } else if (online > 0 && Math.abs(base - online) < 0.005) {
+            acao = 'manter';
+            motivos.push('regra confirma o preço atual');
+          } else if (estoque !== null && cobertura !== null && cobertura > 90
+            && base > online && online > 0 && vendas.qtd > 0) {
+            const cand = passoPreco(online, 1);
+            if (cand < base && margemAtual !== null && margemAtual > 5) {
+              sugestao = cand;
+              acao = 'subir parcial';
+              motivos.push(`excesso de estoque (>90 dias): subir só um degrau agora para ${moeda(cand)}, reavaliar giro antes do preço cheio da regra`);
+            } else {
+              acao = 'subir regra';
+            }
+          } else if (estoque !== null && estoque <= 0 && vendas.qtd > 0 && base < online) {
+            sugestao = online;
+            acao = 'manter apesar regra menor';
+            motivos.push('estoque zerado/negativo com venda no trimestre: não baixar preço agora; risco de ruptura/perda de margem');
+          } else if (base > online && online > 0) {
+            acao = 'subir regra';
+            if (margemAtual !== null && alvo > 0 && margemAtual < alvo) {
+              motivos.push(`margem atual abaixo do alvo ${pctFmt(alvo)}: alta recompõe margem`);
+            }
+          } else if (online > 0 && base < online) {
+            if ((cobertura !== null && cobertura > 60) || (varCusto !== null && varCusto <= -5)) {
+              acao = 'baixar regra';
+              motivos.push('baixa sustentada por estoque/custo: ajuda giro sem ficar abaixo da regra');
+            } else {
+              sugestao = online;
+              acao = 'manter apesar regra menor';
+              motivos.push('regra indica menor, mas sem excesso de estoque nem queda forte de custo: manter e não entregar margem');
+            }
+          } else if (online <= 0) {
+            acao = 'cadastrar preço regra';
+            motivos.push('sem preço on-line: cadastrar pelo valor da regra');
+          }
+          // Salto acima de 25% de uma vez tende a travar o giro.
+          if (np.regra !== 1 && online > 0 && sugestao && sugestao > online * 1.25) {
+            const cand = Math.max(passoPreco(online, 1), arredondar99(online * 1.10, ctx.curvaA));
+            if (cand < sugestao) {
+              motivos.push(`salto da regra seria ${pctFmt((sugestao / online - 1) * 100)}: por mercado/giro, subir parcial ~10% para ${moeda(cand)} e reavaliar venda antes do preço cheio`);
+              sugestao = cand;
+              acao = 'subir parcial';
+            }
+          }
+          if (np.regra !== 1 && online > 0 && sugestao && sugestao < online * 0.75
+            && acao === 'baixar regra') {
+            const cand = arredondar99(online * 0.90, ctx.curvaA);
+            if (cand > sugestao) {
+              motivos.push(`queda da regra seria ${pctFmt((1 - sugestao / online) * 100)}: baixar parcial ~10% para ${moeda(cand)}, preservando margem e testando giro`);
+              sugestao = cand;
+              acao = 'baixar parcial';
+            }
+          }
+        }
+        const margemSug = sugestao && atual > 0 ? (sugestao - atual) / sugestao * 100 : null;
+        const dif = sugestao !== null && online > 0 ? sugestao - online : null;
+        return {
+          l, prod, ctx, regra: np.regra, base, sugestao, dif, acao,
+          anterior: anterior || null, atual: atual || null, online: online || null,
+          margemAtual, margemSug, estoque, vendas,
+          motivo: `${motivos.join('; ')}.`,
+        };
       });
-      const bytes = await livro.xlsx.writeBuffer();
 
+      const subir = itens.filter((x) => x.dif !== null && x.dif > 0.004).length;
+      const baixar = itens.filter((x) => x.dif !== null && x.dif < -0.004).length;
+      const manter = itens.filter((x) => x.dif !== null && Math.abs(x.dif) <= 0.004).length;
+      const semOnline = itens.filter((x) => !x.online).length;
+      const contar = (chave) => {
+        const mapa = new Map();
+        for (const x of itens) mapa.set(chave(x), (mapa.get(chave(x)) || 0) + 1);
+        return [...mapa.entries()].sort((a, b) => String(a[0]).localeCompare(String(b[0]), 'pt-BR'));
+      };
+      const acoes = contar((x) => x.acao);
+      const lojasDoDia = contar((x) => x.l.loja || '');
+      const agora = new Date();
+      const geradoEm = agora.toLocaleString('pt-BR');
+      const linhasHtml = itens.map((x, i) => {
+        const classe = x.dif !== null && x.dif > 0.004 ? 'sobe'
+          : (x.dif !== null && x.dif < -0.004 ? 'desce' : 'mantem');
+        const difTxt = x.dif === null ? '—'
+          : `${x.dif > 0 ? '+' : ''}${moeda(x.dif)}`;
+        return `<tr class="${classe}" data-loja="${ui.esc(x.l.loja || '')}" data-acao="${ui.esc(x.acao)}">`
+          + `<td>${i + 1}</td><td>${ui.esc(x.l.loja || '')}</td>`
+          + `<td><b>${ui.esc(x.l.sku || '')}</b><br><small>${ui.esc(x.prod.ean || '')}</small></td>`
+          + `<td>${ui.esc(x.l.descricao || '')}<br><small>${ui.esc(x.ctx.categoria)} · ${ui.esc(x.ctx.familia)}</small></td>`
+          + `<td>${ui.esc(`${String(x.l.cod_fornecedor || '').trim()} - ${x.l.fornecedor || ''}`)}<br><small>NF ${ui.esc(`${x.l.numero_nf || ''}/${x.l.serie_nf || ''}`)}</small></td>`
+          + `<td class="n">${x.anterior ? moeda(x.anterior) : '—'}</td>`
+          + `<td class="n"><b>${x.atual ? moeda(x.atual) : '—'}</b></td>`
+          + `<td class="n">${x.online ? moeda(x.online) : '—'}</td>`
+          + `<td>${x.regra ? String(x.regra).padStart(2, '0') : '—'}</td>`
+          + `<td class="n">${x.base ? moeda(x.base) : '—'}</td>`
+          + `<td class="n sug"><b>${x.sugestao ? moeda(x.sugestao) : '—'}</b></td>`
+          + `<td class="n">${difTxt}</td>`
+          + `<td class="n">${pctFmt(x.margemAtual)} → ${pctFmt(x.margemSug)}</td>`
+          + `<td class="n">${numFmt(x.estoque)}</td>`
+          + `<td class="n">${numFmt(x.vendas.qtd, 0)}<br><small>${moeda(x.vendas.valor)}</small></td>`
+          + `<td><span class="badge">${ui.esc(x.acao)}</span></td>`
+          + `<td class="motivo">${ui.esc(x.motivo)}</td></tr>`;
+      }).join('');
+      const cartoes = [
+        [`Linhas ${dataBR(dataSel)}`, itens.length], ['Subir', subir],
+        ['Baixar', baixar], ['Manter', manter], ['Sem preço on-line', semOnline],
+      ].map(([rotulo, valor]) => `<div class="card"><span>${ui.esc(rotulo)}</span><b>${valor}</b></div>`).join('');
+      const acoesTxt = acoes.map(([k, v]) => `${k}: ${v}`).join(' · ');
+      const htmlRelatorio = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">`
+        + `<meta name="viewport" content="width=device-width,initial-scale=1">`
+        + `<title>Sugestão de novo preço de venda — Análise ${dataBR(dataSel)}</title><style>`
+        + `body{font-family:Arial,sans-serif;margin:0;background:#f4f6f8;color:#17202a}`
+        + `header{background:#12365f;color:#fff;padding:22px}h1{margin:0 0 6px;font-size:26px}`
+        + `main{padding:18px}.cards{display:flex;gap:12px;flex-wrap:wrap;margin:14px 0}`
+        + `.card{background:#fff;border-radius:10px;padding:14px 18px;box-shadow:0 1px 4px #0002;min-width:130px}`
+        + `.card span{display:block;color:#667;font-size:13px}.card b{font-size:28px}`
+        + `.box{background:#fff;border-radius:10px;padding:16px;margin:14px 0;line-height:1.5}`
+        + `input,select{padding:9px;border:1px solid #bbb;border-radius:7px;margin:4px}`
+        + `.wrap{overflow:auto;background:#fff;border-radius:10px;max-height:75vh}`
+        + `table{border-collapse:collapse;min-width:1900px;width:100%;font-size:13px}`
+        + `th{position:sticky;top:0;background:#12365f;color:#fff;padding:9px;text-align:left;z-index:2}`
+        + `td{border-bottom:1px solid #e5e8eb;padding:8px;vertical-align:top}tr:hover{background:#f0f6ff}`
+        + `.n{text-align:right;white-space:nowrap}.sug{background:#e8f7e8;font-size:15px}`
+        + `.desce .sug{background:#fff0d6}.motivo{min-width:430px;line-height:1.4}small{color:#667}`
+        + `.badge{background:#e8eef7;border-radius:12px;padding:3px 8px;white-space:nowrap}`
+        + `button{padding:9px 14px;border:0;border-radius:7px;background:#12365f;color:#fff;cursor:pointer}`
+        + `@media print{.filtros,button{display:none}.wrap{max-height:none;overflow:visible}table{min-width:0;font-size:9px}}`
+        + `</style></head><body><header><h1>Sugestão de novo preço de venda — ${dataBR(dataSel)}</h1>`
+        + `<div>Claeck / União da Família · ${itens.length} linhas da Análise de Preço de Venda · gerado em ${ui.esc(geradoEm)}</div></header><main>`
+        + `<div class="cards">${cartoes}</div>`
+        + `<div class="box"><h2>Como foi feita a pesquisa e a sugestão</h2>`
+        + `<p><b>Base obrigatória:</b> regras 01–09 vigentes do app (NORSA tabelado; Perfumaria Curva A Holding +40%/fora +50%; IOG +40%; leite pasteurizado +20%; Hortifruti/Cereais/PEPSICO margem praticada/alvo; demais margem alvo/praticada; arredondamento ,49/,59/,99 com exceção Curva A Geral). Depois a sugestão foi ajustada por <b>estoque da loja, vendas ${ui.esc(rotuloVendas)}, cobertura, variação de custo e margem atual</b>: excesso acima de 90 dias sobe só um degrau; estoque zerado/negativo com giro não baixa; baixa só com excesso ou queda forte de custo; salto acima de 25% sobe parcial (~10%) e queda acima de 25% baixa parcial (~10%).</p>`
+        + `<p><b>Mercado de referência consultado em 25/12/2026 (amostra representativa, não preço item a item de concorrente):</b> IPCA-15 dez/2026 alimentação no domicílio +1,43%, tomate +16,52%, cebola +15,76%, batata-inglesa +11,81%, carnes +2,47%, leite longa vida −2,11% e café moído −0,99%; DIEESE cesta de Fortaleza R$ 879,55 em nov/2026 (+31,15% em 12 meses); InfoPrice cesta Brasil nov/2026 tomate R$ 17,11/kg, cebola R$ 8,73/kg, batata R$ 7,15/kg, leite R$ 6,51/L; referências on-line Coca-Cola 2L em supermercados cerca de R$ 9,50–13,00 e fraldas Pampers em farmácias/marketplaces com forte promoção por unidade. Fontes: <a href="https://focogoias.com.br/o-que-ficou-mais-caro-e-mais-barato-no-supermercado-em-2026-confira-a-lista/">IPCA-15/IBGE via Foco Goiás</a>, <a href="https://www.infoprice.co/blog/inflacao-dos-alimentos/">InfoPrice</a>, <a href="https://www.dieese.org.br/analisecestabasica/2026/202610cestabasica/index.html?page=17">DIEESE Fortaleza</a>, <a href="https://m.ptcontext.com/q/quanto-vale-a-coca-cola-no-mercado/">referência Coca-Cola</a>, <a href="https://nerdofertas.com/precos/p/fralda-pampers-pants-ajuste-total-bag-tamanho-g-72-unidades">referência Pampers</a>.</p>`
+        + `<p><b>Leitura:</b> ${ui.esc(acoesTxt)}. Preço sugerido é recomendação para conferência antes de alterar no CISSPoder; itens sem custo, tabelado divergente ou estoque negativo merecem revisão. A coluna <b>Motivo do valor sugerido</b> explica cada valor com regra, custo, margem, estoque, vendas e mercado quando aplicável.</p></div>`
+        + `<div class="box filtros"><input id="q" placeholder="Buscar SKU, descrição, fornecedor..." size="42">`
+        + `<select id="loja"><option value="">Todas as lojas</option>${lojasDoDia.map(([k]) => `<option>${ui.esc(k)}</option>`).join('')}</select>`
+        + `<select id="acao"><option value="">Todas as ações</option>${acoes.map(([k]) => `<option>${ui.esc(k)}</option>`).join('')}</select>`
+        + `<button onclick="window.print()">Imprimir / salvar PDF</button> <span id="cont"></span></div>`
+        + `<div class="wrap"><table id="t"><thead><tr><th>#</th><th>Loja</th><th>SKU / EAN</th><th>Descrição</th><th>Fornecedor</th><th>Custo anterior</th><th>Custo atual</th><th>Preço on-line</th><th>Regra</th><th>Preço regra</th><th>Novo preço sugerido</th><th>Diferença</th><th>Margem atual → sugerida</th><th>Estoque loja</th><th>Vendas ${ui.esc(rotuloVendas)}</th><th>Ação</th><th>Motivo do valor sugerido</th></tr></thead><tbody>${linhasHtml}</tbody></table></div>`
+        + `</main><script>`
+        + `const q=document.getElementById('q'),loja=document.getElementById('loja'),acao=document.getElementById('acao'),cont=document.getElementById('cont');`
+        + `function filtrar(){let n=0;document.querySelectorAll('#t tbody tr').forEach(tr=>{const ok=(!q.value||tr.innerText.toLowerCase().includes(q.value.toLowerCase()))&&(!loja.value||tr.dataset.loja===loja.value)&&(!acao.value||tr.dataset.acao===acao.value);tr.style.display=ok?'':'none';if(ok)n++});cont.textContent=n+' linha(s)'}`
+        + `[q,loja,acao].forEach(e=>e.addEventListener('input',filtrar));filtrar();`
+        + `</script></body></html>`;
+
+      botao.textContent = 'Publicando…';
       const { data: cfg, error: erroCfg } = await sb.from('config_publicacao')
         .select('github_token').eq('id', 1).maybeSingle();
       if (erroCfg || !cfg?.github_token) {
         throw new Error('Token de publicação não configurado.');
       }
-      const agora = new Date();
       const dois = (n) => String(n).padStart(2, '0');
       const carimbo = `${agora.getFullYear()}${dois(agora.getMonth() + 1)}${dois(agora.getDate())}`
         + `-${dois(agora.getHours())}${dois(agora.getMinutes())}${dois(agora.getSeconds())}`;
-      const nome = `resumo-ajuste-preco-${carimbo}.xlsx`;
-      const u8 = new Uint8Array(bytes);
+      const nome = `sugestao-preco-analise-${dataSel.replace(/-/g, '')}-${carimbo}.html`;
+      const bytes = new TextEncoder().encode(htmlRelatorio);
       let binario = '';
-      for (let i = 0; i < u8.length; i += 32768) {
-        binario += String.fromCharCode.apply(null, u8.subarray(i, i + 32768));
+      for (let i = 0; i < bytes.length; i += 32768) {
+        binario += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
       }
       const resposta = await fetch(
         `https://api.github.com/repos/jmarysystems/temporario/contents/${nome}`, {
@@ -6000,37 +6269,41 @@ export async function render(raiz, ctx) {
             Accept: 'application/vnd.github+json',
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({ message: `Resumo ajuste de preço ${nome}`,
-            content: btoa(binario) }),
+          body: JSON.stringify({
+            message: `Nova Sugestão Análise ${dataBR(dataSel)} ${nome}`,
+            content: btoa(binario),
+          }),
         });
       if (!resposta.ok) {
         const erro = await resposta.json().catch(() => ({}));
         throw new Error(erro.message || `GitHub ${resposta.status}`);
       }
       const url = `https://www.jmarysystems.com.br/temporario/${nome}`;
-      ui.toast(`Resumo com ${lista.length} produto(s) publicado. Aguardando o link…`);
+      botao.textContent = 'Aguardando link…';
+      ui.toast(`Nova Sugestão de ${dataBR(dataSel)} publicada (${itens.length} linhas). Aguardando o link…`);
       // GitHub Pages leva alguns segundos para servir o arquivo novo;
       // espera responder 200 antes de abrir (senão abre 404).
+      let noAr = false;
       const limite = Date.now() + 180000;
       while (Date.now() < limite) {
         try {
           const r = await fetch(`${url}?v=${Date.now()}`, { cache: 'no-store' });
-          if (r.ok) break;
+          if (r.ok) { noAr = true; break; }
         } catch { /* ainda publicando */ }
         await new Promise((ok) => { setTimeout(ok, 5000); });
       }
-      // baixa direto do GitHub (temporario)
-      ui.toast(`Resumo com ${lista.length} produto(s) pronto. Baixando…`);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = nome;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
+      if (janela && !janela.closed) janela.location.href = url;
+      else window.open(url, '_blank');
+      ui.toast(noAr
+        ? `Nova Sugestão pronta: ${itens.length} linhas (subir ${subir}, baixar ${baixar}, manter ${manter}). ${url}`
+        : `Nova Sugestão publicada, link ainda propagando: ${url}`);
     } catch (erro) {
+      if (janela && !janela.closed) janela.close();
       ui.toast(erro.message, 'erro');
     } finally {
       ocupado = false;
+      botao.disabled = false;
+      botao.textContent = rotuloOriginal;
     }
   });
 
