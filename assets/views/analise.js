@@ -452,7 +452,7 @@ const REGRAS_OBSERVACOES = `
       mostram "—" (não é possível calcular) e nenhuma regra é aplicada.</li>
     <li><b>Alerta de custo (fundo preto, letra branca)</b> nas células NOVO PREÇO,
       SUGESTÃO DIFERENÇA e CUSTO ATUAL: acontece quando o CUSTO ATUAL da linha está
-      <b>mais de 10% acima da média dos 4 últimos VALOR CUSTO anteriores</b> do mesmo
+      <b>20% ou mais acima da média dos 4 últimos VALOR CUSTO anteriores</b> do mesmo
       SKU na mesma loja (Histórico de Custos, dias anteriores ao da linha, só valores
       maiores que zero). Sem 4 custos anteriores, não há alerta. Passe o mouse na
       célula preta para ver os 4 valores e a média.</li>
@@ -2147,8 +2147,8 @@ export async function render(raiz, ctx) {
 
   // ------------------------------------------- alerta de custo (histórico)
   // Média dos 4 últimos VALOR CUSTO anteriores (dias anteriores ao da
-  // linha, mesmo SKU e mesma loja, só valores > 0). Custo atual mais de
-  // 10% acima dessa média pinta NOVO PREÇO, SUGESTÃO DIFERENÇA e CUSTO
+  // linha, mesmo SKU e mesma loja, só valores > 0). Custo atual 20%
+  // ou mais acima dessa média pinta NOVO PREÇO, SUGESTÃO DIFERENÇA e CUSTO
   // ATUAL de preto com letra branca. Sem 4 anteriores, sem alerta.
   const chaveLojaSku = (l) => `${l.loja_id || l.loja || ''}|${String(l.sku || '').trim()}`;
 
@@ -2163,7 +2163,7 @@ export async function render(raiz, ctx) {
       .slice(0, 4);
     if (anteriores.length < 4) return null;
     const media = anteriores.reduce((soma, h) => soma + h.custo, 0) / 4;
-    if (!(media > 0) || !(atual > media * 1.10)) return null;
+    if (!(media > 0) || !(atual + 1e-9 >= media * 1.20)) return null;
     return { anteriores, media, pct: ((atual / media) - 1) * 100 };
   }
 
@@ -2171,7 +2171,7 @@ export async function render(raiz, ctx) {
     ? `Custo atual ${alerta.pct.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% `
       + `acima da média dos 4 últimos custos anteriores `
       + `(${alerta.anteriores.map((h) => moeda(h.custo)).join(' · ')}; `
-      + `média ${moeda(alerta.media)}; limite +10% = ${moeda(alerta.media * 1.10)})`
+      + `média ${moeda(alerta.media)}; limite +20% = ${moeda(alerta.media * 1.20)})`
     : '');
 
   // Busca incremental: só os SKUs das linhas exibidas (100 por vez, ou
