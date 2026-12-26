@@ -450,6 +450,12 @@ const REGRAS_OBSERVACOES = `
       mesmas cores.</li>
     <li>Se o <b>CUSTO ATUAL for zero ou vazio</b>, NOVO PREÇO e SUGESTÃO DIFERENÇA
       mostram "—" (não é possível calcular) e nenhuma regra é aplicada.</li>
+    <li><b>Alerta de custo (fundo preto, letra branca)</b> nas células NOVO PREÇO,
+      SUGESTÃO DIFERENÇA e CUSTO ATUAL: acontece quando o CUSTO ATUAL da linha está
+      <b>mais de 10% acima da média dos 4 últimos VALOR CUSTO anteriores</b> do mesmo
+      SKU na mesma loja (Histórico de Custos, dias anteriores ao da linha, só valores
+      maiores que zero). Sem 4 custos anteriores, não há alerta. Passe o mouse na
+      célula preta para ver os 4 valores e a média.</li>
   </ul>`;
 
 /**
@@ -696,6 +702,12 @@ export async function render(raiz, ctx) {
   let exibidas = PAGINA;
   let linhaClicadaId = null; // Editar/Excluir do topo só com linha clicada
   const linhasOcultas = new Set(); // botão x: some só da tela, nunca do banco
+  // Alerta de custo: histórico (VALOR CUSTO = custo_atual) por loja+SKU,
+  // carregado em segundo plano; a tabela abre já e redesenha quando chega.
+  let historicoCustoPorLojaSku = new Map();
+  let historicoCustoAtePorSku = new Map(); // sku -> buscado com data < este valor
+  let historicoCustoPendentes = new Set();
+  let historicoCustoFalhaAvisada = false;
 
   raiz.innerHTML = `
     <style>
@@ -727,6 +739,8 @@ export async function render(raiz, ctx) {
       #tabela tbody tr:focus,#tabela-bonificacoes tbody tr:focus,#tabela-erros-entradas tbody tr:focus{outline:2px solid #2563eb;outline-offset:-2px}
       #tabela .sub-linha,#tabela-bonificacoes .sub-linha,#tabela-erros-entradas .sub-linha{display:block;color:#64748b;font-size:11px;line-height:1.35;margin-top:2px;overflow-wrap:anywhere}
       #tabela .col-fornecedor,#tabela-bonificacoes .col-fornecedor,#tabela-erros-entradas .col-fornecedor{min-width:170px;max-width:220px}
+      #tabela td.alerta-custo,#tabela-bonificacoes td.alerta-custo,#tabela-erros-entradas td.alerta-custo{background:#000 !important;color:#fff !important}
+      #tabela td.alerta-custo button,#tabela-bonificacoes td.alerta-custo button,#tabela-erros-entradas td.alerta-custo button{background:transparent !important;color:#fff !important;border-color:#fff !important}
     </style>
     <div class="abas-filtro" role="tablist" style="margin-bottom:16px">
       <button type="button" class="aba-filtro ativa" data-aba-principal="analise"
@@ -2131,6 +2145,111 @@ export async function render(raiz, ctx) {
     desenhar();
   }
 
+  // ------------------------------------------- alerta de custo (histórico)
+  // Média dos 4 últimos VALOR CUSTO anteriores (dias anteriores ao da
+  // linha, mesmo SKU e mesma loja, só valores > 0). Custo atual mais de
+  // 10% acima dessa média pinta NOVO PREÇO, SUGESTÃO DIFERENÇA e CUSTO
+  // ATUAL de preto com letra branca. Sem 4 anteriores, sem alerta.
+  const chaveLojaSku = (l) => `${l.loja_id || l.loja || ''}|${String(l.sku || '').trim()}`;
+
+  function alertaCustoDe(l) {
+    const atual = Number(l.custo_atual) || 0;
+    const sku = String(l.sku || '').trim();
+    const dataLinha = String(l.data || '').slice(0, 10);
+    if (!(atual > 0) || !sku || !dataLinha
+      || (historicoCustoAtePorSku.get(sku) || '') < dataLinha) return null;
+    const anteriores = (historicoCustoPorLojaSku.get(chaveLojaSku(l)) || [])
+      .filter((h) => h.data < dataLinha && h.custo > 0)
+      .slice(0, 4);
+    if (anteriores.length < 4) return null;
+    const media = anteriores.reduce((soma, h) => soma + h.custo, 0) / 4;
+    if (!(media > 0) || !(atual > media * 1.10)) return null;
+    return { anteriores, media, pct: ((atual / media) - 1) * 100 };
+  }
+
+  const tituloAlertaCusto = (alerta) => (alerta
+    ? `Custo atual ${alerta.pct.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% `
+      + `acima da média dos 4 últimos custos anteriores `
+      + `(${alerta.anteriores.map((h) => moeda(h.custo)).join(' · ')}; `
+      + `média ${moeda(alerta.media)}; limite +10% = ${moeda(alerta.media * 1.10)})`
+    : '');
+
+  // Busca incremental: só os SKUs das linhas exibidas (100 por vez, ou
+  // os do filtro), em segundo plano; ao chegar, redesenha e pinta.
+  function agendarHistoricoCusto(linhasAlvo) {
+    const pedidos = new Map(); // sku -> maior data da linha exibida
+    for (const l of linhasAlvo || []) {
+      const sku = String(l.sku || '').trim();
+      const dataLinha = String(l.data || '').slice(0, 10);
+      if (!sku || !dataLinha || historicoCustoPendentes.has(sku)) continue;
+      if ((historicoCustoAtePorSku.get(sku) || '') >= dataLinha) continue;
+      if (dataLinha > (pedidos.get(sku) || '')) pedidos.set(sku, dataLinha);
+    }
+    if (!pedidos.size) return;
+    for (const sku of pedidos.keys()) historicoCustoPendentes.add(sku);
+
+    void (async () => {
+      const skus = [...pedidos.keys()];
+      const lotes = [];
+      for (let i = 0; i < skus.length; i += 25) lotes.push(skus.slice(i, i + 25));
+      try {
+        await emParalelo(lotes, 4, async (lote) => {
+          const dataMaxima = lote.map((sku) => pedidos.get(sku)).sort().pop();
+          const registros = [];
+          for (let de = 0; ; de += 1000) {
+            const { data, error } = await sb.from('preco_analises')
+              .select('sku, loja, loja_id, data, custo_atual')
+              .in('sku', lote)
+              .lt('data', dataMaxima)
+              .gt('custo_atual', 0)
+              .order('data', { ascending: false })
+              .order('id', { ascending: false })
+              .range(de, de + 999);
+            if (error) throw new Error(error.message);
+            registros.push(...(data || []));
+            if (!data || data.length < 1000) break;
+          }
+          // Substitui o histórico destes SKUs pelo recém-buscado.
+          for (const chave of [...historicoCustoPorLojaSku.keys()]) {
+            if (lote.includes(chave.slice(chave.lastIndexOf('|') + 1))) {
+              historicoCustoPorLojaSku.delete(chave);
+            }
+          }
+          for (const r of registros) {
+            const chave = chaveLojaSku(r);
+            if (!historicoCustoPorLojaSku.has(chave)) {
+              historicoCustoPorLojaSku.set(chave, []);
+            }
+            historicoCustoPorLojaSku.get(chave).push({
+              data: String(r.data || '').slice(0, 10),
+              custo: Number(r.custo_atual) || 0,
+            });
+          }
+          for (const sku of lote) historicoCustoAtePorSku.set(sku, dataMaxima);
+        });
+        for (const lista of historicoCustoPorLojaSku.values()) {
+          lista.sort((a, b) => (a.data < b.data ? 1 : a.data > b.data ? -1 : 0));
+        }
+      } catch (erro) {
+        // Marca como tentado para não repetir a cada redesenho; recarregar
+        // a página tenta de novo.
+        for (const [sku, dataLinha] of pedidos) {
+          if ((historicoCustoAtePorSku.get(sku) || '') < dataLinha) {
+            historicoCustoAtePorSku.set(sku, dataLinha);
+          }
+        }
+        if (!historicoCustoFalhaAvisada) {
+          historicoCustoFalhaAvisada = true;
+          ui.toast(`Aviso: histórico de custos do alerta não carregou (${erro.message}). `
+            + 'As células pretas de custo acima da média não foram aplicadas.', 'erro');
+        }
+      } finally {
+        for (const sku of pedidos.keys()) historicoCustoPendentes.delete(sku);
+        desenhar(true);
+      }
+    })();
+  }
+
   // ------------------------------------------- dados de apoio (regras 01–09)
   // categoria/família por SKU e preço tabelado da NORSA — carregados a
   // cada carga da tela. A Curva A vem das tabelas curva_a_holding_geral
@@ -3474,6 +3593,7 @@ export async function render(raiz, ctx) {
   // Mesma tabela da Análise de alteração de preço, reaproveitada na aba
   // Bonificações (mesmas colunas, rodapé e botões CP/marcar).
   function tabelaAnaliseHtml(lista, visiveis) {
+    agendarHistoricoCusto(visiveis);
     const variacaoCusto = lista.reduce((s, l) => s + (
       (Number(l.custo_atual) || 0) - (Number(l.custo_anterior) || 0)), 0);
 
@@ -3527,6 +3647,10 @@ export async function render(raiz, ctx) {
               .join(' - ') || '—';
             const nfLinha = l.numero_nf
               ? `NF ${l.numero_nf}/${l.serie_nf || '—'}` : '';
+            const alertaCusto = alertaCustoDe(l);
+            const classeAlerta = alertaCusto ? ' alerta-custo' : '';
+            const tituloAlerta = alertaCusto
+              ? ` title="${ui.esc(tituloAlertaCusto(alertaCusto))}"` : '';
 
             return `<tr tabindex="-1" class="${l.marcado ? 'linha-marcada' : ''}${l.id === linhaClicadaId ? ' linha-selecionada' : ''}"${l.id === linhaClicadaId ? ' style="outline:2px solid #2563eb;outline-offset:-2px"' : ''}
               data-id="${ui.esc(l.id || '')}"
@@ -3562,16 +3686,17 @@ export async function render(raiz, ctx) {
                 title="Copiar linha: SKU, descrição, custo atual, VENDA, novo preço">CP</button></td>
             ${(() => {
               const fmt = (v) => (v === null ? '—' : moeda(v));
-              const estilo = np.cor ? ` style="background:${np.cor};color:${np.texto}"` : '';
-              return `<td class="num"${estilo}>${fmt(np.novo)}</td>`
-                + `<td class="num"${estilo}>${fmt(np.sugestao)}`
+              const estilo = !alertaCusto && np.cor
+                ? ` style="background:${np.cor};color:${np.texto}"` : '';
+              return `<td class="num${classeAlerta}"${estilo}${tituloAlerta}>${fmt(np.novo)}</td>`
+                + `<td class="num${classeAlerta}"${estilo}${tituloAlerta}>${fmt(np.sugestao)}`
                 + ` <button type="button" class="marcar" data-ocultar="${ui.esc(l.id)}"`
                 + ` style="min-width:16px;height:16px;padding:0 3px;font-size:10px"`
                 + ` title="Excluir linha só da tabela (não exclui do banco)">x</button></td>`;
             })()}
             <td class="num">${l.custo_gerencial === null ? '—' : moeda(l.custo_gerencial)}</td>
             <td class="num">${l.custo_anterior === null ? '—' : moeda(l.custo_anterior)}</td>
-            <td class="num forte">${l.custo_atual === null ? '—' : moeda(l.custo_atual)}</td>
+            <td class="num forte${classeAlerta}"${tituloAlerta}>${l.custo_atual === null ? '—' : moeda(l.custo_atual)}</td>
             <td class="num estreita col-dif">${l.custo_anterior === null || l.custo_atual === null ? '—'
               : (() => {
                 const dif = atual - anterior;
