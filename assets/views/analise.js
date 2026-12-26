@@ -437,7 +437,7 @@ const REGRAS = [
 const REGRAS_OBSERVACOES = `
   <ul>
     <li>As regras são avaliadas na ordem <b>01 → 09</b> e vale a <b>primeira regra
-      que se aplicar</b> ao produto. A primeira coluna da tabela (REGRA) mostra o
+      que se aplicar</b> ao produto. A primeira coluna da tabela (LOJA/REGRA) mostra a loja (L1 a L4) em cima e o
       número da regra aplicada na linha.</li>
     <li><b>MARGEM PRATICADA e MARGEM ALVO estão em percentual</b> (ex.: 10,92 = 10,92%).
       Por isso, nas fórmulas, a margem é dividida por 100: (MARGEM / 100).</li>
@@ -720,10 +720,9 @@ export async function render(raiz, ctx) {
       #tabela-bonificacoes .tabela-relatorio tbody tr:hover td.col-fixa,#tabela-erros-entradas .tabela-relatorio tbody tr:hover td.col-fixa{background:#fdf3c4}
       #tabela .tabela-relatorio tbody tr.linha-marcada td.col-fixa,
       #tabela-bonificacoes .tabela-relatorio tbody tr.linha-marcada td.col-fixa,#tabela-erros-entradas .tabela-relatorio tbody tr.linha-marcada td.col-fixa{background:#b9e6f7}
-      #tabela .col-fixa-1,#tabela-bonificacoes .col-fixa-1,#tabela-erros-entradas .col-fixa-1{left:0}
-      #tabela .col-fixa-2,#tabela-bonificacoes .col-fixa-2,#tabela-erros-entradas .col-fixa-2{left:42px;width:42px;min-width:42px;max-width:42px}
-      #tabela .col-fixa-3,#tabela-bonificacoes .col-fixa-3,#tabela-erros-entradas .col-fixa-3{left:84px;width:72px;min-width:72px;max-width:72px}
-      #tabela .col-fixa-4,#tabela-bonificacoes .col-fixa-4,#tabela-erros-entradas .col-fixa-4{left:156px;width:220px;min-width:180px;max-width:240px;
+      #tabela .col-fixa-1,#tabela-bonificacoes .col-fixa-1,#tabela-erros-entradas .col-fixa-1{left:0;width:46px;min-width:46px;max-width:46px;text-align:center}
+      #tabela .col-fixa-2,#tabela-bonificacoes .col-fixa-2,#tabela-erros-entradas .col-fixa-2{left:46px;width:72px;min-width:72px;max-width:72px}
+      #tabela .col-fixa-3,#tabela-bonificacoes .col-fixa-3,#tabela-erros-entradas .col-fixa-3{left:118px;width:220px;min-width:180px;max-width:240px;
         box-shadow:4px 0 5px -4px rgba(15,23,42,.45)}
       #tabela tbody tr:focus,#tabela-bonificacoes tbody tr:focus,#tabela-erros-entradas tbody tr:focus{outline:2px solid #2563eb;outline-offset:-2px}
     </style>
@@ -3696,10 +3695,9 @@ export async function render(raiz, ctx) {
       <div class="tabela-rolagem"><table class="tabela-relatorio">
         <thead>
           <tr>
-            <th class="col-marcar col-fixa col-fixa-1">Regra</th>
-            <th class="col-fixa col-fixa-2">Loja</th>
-            <th class="col-fixa col-fixa-3">SKU</th>
-            <th class="col-fixa col-fixa-4">Descrição do Produto</th>
+            <th class="col-marcar col-fixa col-fixa-1">Loja<br>Regra</th>
+            <th class="col-fixa col-fixa-2">SKU</th>
+            <th class="col-fixa col-fixa-3">Descrição do Produto</th>
             <th>NFE<br>Entrada</th>
             <th>XML<br>Entrada</th>
             <th class="num">XML</th>
@@ -3743,7 +3741,7 @@ export async function render(raiz, ctx) {
               data-custo-atual="${l.custo_atual ?? ''}"
               data-preco-online="${l.preco_online ?? ''}"
               data-novo-preco="${np.novo ?? ''}">
-            <td class="col-marcar col-fixa col-fixa-1">${podeEditar && !l.sinteticaBonif
+            <td class="col-marcar col-fixa col-fixa-1"><div style="display:flex;flex-direction:column;align-items:center;gap:2px"><span>${ui.esc(siglaLoja(l.loja))}</span>${podeEditar && !l.sinteticaBonif
               ? `<button type="button" class="marcar ${l.marcado ? 'on' : ''}"
                    data-marcar="${ui.esc(l.id)}" title="Regra ${
                      np.regra === null ? '—' : String(np.regra).padStart(2, '0')} · ${
@@ -3751,10 +3749,9 @@ export async function render(raiz, ctx) {
                      np.regra === null ? '—' : String(np.regra).padStart(2, '0')}</button>`
               : `<span class="marcar" title="Regra ${
                      np.regra === null ? '—' : String(np.regra).padStart(2, '0')}">${
-                     np.regra === null ? '—' : String(np.regra).padStart(2, '0')}</span>`}</td>
-            <td class="col-fixa col-fixa-2">${ui.esc(siglaLoja(l.loja))}</td>
-            <td class="mono col-fixa col-fixa-3">${ui.esc(l.sku || '')}</td>
-            <td class="col-fixa col-fixa-4">${ui.esc(l.descricao || '')}</td>
+                     np.regra === null ? '—' : String(np.regra).padStart(2, '0')}</span>`}</div></td>
+            <td class="mono col-fixa col-fixa-2">${ui.esc(l.sku || '')}</td>
+            <td class="col-fixa col-fixa-3">${ui.esc(l.descricao || '')}</td>
             <td>${ui.esc(l.embal_entrada || '—')} @ ${l.qtd_nf_entrada === null || l.qtd_nf_entrada === undefined
               ? '—' : Number(l.qtd_nf_entrada).toLocaleString('pt-BR', { maximumFractionDigits: 3 })}</td>
             <td>${(() => { const item = confrontoDe(l)?.item;
@@ -3810,7 +3807,7 @@ export async function render(raiz, ctx) {
           }).join('')}
         </tbody>
         <tfoot><tr>
-          <th colspan="12" class="num">Variação total de custo</th>
+          <th colspan="11" class="num">Variação total de custo</th>
           <th colspan="13" class="num">${moeda(variacaoCusto)}</th>
         </tr></tfoot>
       </table></div>
