@@ -751,8 +751,8 @@ export async function render(raiz, ctx) {
         role="tab" aria-selected="false">Dados Gerais</button>
       <button type="button" class="aba-filtro" data-aba-principal="web"
         role="tab" aria-selected="false">Web</button>
-      <button type="button" class="aba-filtro" data-aba-principal="ccg"
-        role="tab" aria-selected="false">CCG</button>
+      <button type="button" class="aba-filtro" data-aba-principal="calculadora"
+        role="tab" aria-selected="false">Calculadora</button>
       <button type="button" id="alternar-filtros" title="Ocultar filtros"
         style="margin-left:auto;border:none;background:none;cursor:pointer;
           font-size:18px;line-height:1;padding:4px 10px;color:#334155">▲</button>
@@ -1023,29 +1023,77 @@ export async function render(raiz, ctx) {
       </div>
     </div>
 
-    <div id="painel-ccg" class="oculto">
+    <div id="painel-calculadora" class="oculto">
       <div class="cartao">
         <div class="cartao-topo">
-          <h2>CCG — Cadastro Centralizado de GTIN</h2>
-          <span class="sub" id="ccg-resumo"></span>
+          <h2>Calculadora</h2>
+          <span class="sub" id="calc-resumo"></span>
         </div>
-        <div class="grade grade-3" style="max-width:1000px;margin-bottom:12px">
-          <label class="campo"><span>GTIN / EAN</span>
-            <input type="search" id="ccg-gtin" placeholder="Ex.: 7896041154016"></label>
-          <label class="campo"><span>Loja (certificado)</span>
-            <select id="ccg-loja"></select></label>
-          <div style="display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap">
-            <button type="button" class="botao-primario" id="ccg-consultar">Consultar no CCG</button>
-            <a class="botao-pequeno" id="ccg-portal" target="_blank" rel="noopener"
-               href="https://dfe-portal.svrs.rs.gov.br/Nfe/gtin"
-               style="text-decoration:none">Consulta pública SVRS</a>
+        <p class="sub" style="margin:0 0 14px">Clique em uma linha da tabela Análise de alteração de preço: o <b>Preço de custo</b> vem da coluna <b>Custo Atual</b> e o <b>% Marckup Cadastro</b> vem da coluna <b>Margem Alvo</b> da linha selecionada.</p>
+        <div style="display:grid;grid-template-columns:1.15fr .85fr;gap:16px;align-items:start" class="calc-grade">
+          <div>
+            <p style="font-weight:600;margin:0 0 8px">Custos</p>
+            <div class="grade grade-2">
+              <label class="campo" style="margin-bottom:4px"><span>Preço de custo</span>
+            <span style="display:flex;align-items:center;gap:6px;border:1px solid #cbd5e1;border-radius:10px;padding:0 10px;background:#fff">
+              <span class="sub">R$</span>
+              <input id="calc-custo" type="number" step="0.01" min="0" value="0" style="border:0;outline:0;width:100%;padding:10px 0;background:transparent">
+              
+            </span><span class="sub" style="font-weight:400">Quanto você paga pelo produto. (Custo Atual da linha)</span></label>
+              <label class="campo" style="margin-bottom:4px"><span>Despesas fixas</span>
+            <span style="display:flex;align-items:center;gap:6px;border:1px solid #cbd5e1;border-radius:10px;padding:0 10px;background:#fff">
+              <span class="sub">R$</span>
+              <input id="calc-despesas" type="number" step="0.01" min="0" value="0" style="border:0;outline:0;width:100%;padding:10px 0;background:transparent">
+              
+            </span><span class="sub" style="font-weight:400">Opcional. Embalagem, energia e outros custos.</span></label>
+            </div>
+            <p style="font-weight:600;margin:14px 0 8px">Percentuais</p>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px">
+              <label class="campo" style="margin-bottom:4px"><span>Taxa do meio de pagamento</span>
+            <span style="display:flex;align-items:center;gap:6px;border:1px solid #cbd5e1;border-radius:10px;padding:0 10px;background:#fff">
+              
+              <input id="calc-taxa" type="number" step="0.01" min="0" value="0" style="border:0;outline:0;width:100%;padding:10px 0;background:transparent">
+              <span class="sub">%</span>
+            </span><span class="sub" style="font-weight:400">Opcional. Sobre o preço de venda.</span></label>
+              <label class="campo" style="margin-bottom:4px"><span>% Marckup Cadastro</span>
+            <span style="display:flex;align-items:center;gap:6px;border:1px solid #cbd5e1;border-radius:10px;padding:0 10px;background:#fff">
+              
+              <input id="calc-markup" type="number" step="0.01" min="0" value="0" style="border:0;outline:0;width:100%;padding:10px 0;background:transparent">
+              <span class="sub">%</span>
+            </span><span class="sub" style="font-weight:400">Lucro sobre o preço de custo. (Margem Alvo da linha)</span></label>
+              <label class="campo" style="margin-bottom:4px"><span>Investimento em marketing</span>
+            <span style="display:flex;align-items:center;gap:6px;border:1px solid #cbd5e1;border-radius:10px;padding:0 10px;background:#fff">
+              
+              <input id="calc-marketing" type="number" step="0.01" min="0" value="0" style="border:0;outline:0;width:100%;padding:10px 0;background:transparent">
+              <span class="sub">%</span>
+            </span><span class="sub" style="font-weight:400">Opcional. Sobre o preço de venda.</span></label>
+            </div>
+            <div style="display:flex;align-items:center;gap:16px;margin-top:16px">
+              <button type="button" id="calc-calcular" style="background:#d90429;color:#fff;border:0;border-radius:999px;padding:10px 12px 10px 20px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:12px">Calcular preço
+                <span style="background:#111;border-radius:50%;width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center">→</span></button>
+              <button type="button" id="calc-limpar" style="background:none;border:0;cursor:pointer;color:#475569">Limpar campos</button>
+            </div>
+            <p class="sub" id="calc-erro" style="color:#b91c1c;margin-top:10px"></p>
+          </div>
+          <div style="background:linear-gradient(160deg,#3a0d0d,#120404);color:#fff;border-radius:16px;padding:20px">
+            <p style="margin:0;font-size:12px;letter-spacing:.08em;font-weight:700"><span style="color:#ff3b30">●</span> PREÇO SUGERIDO DE VENDA</p>
+            <p id="calc-preco" style="font-size:44px;font-weight:800;margin:10px 0 16px">R$ 0,00</p>
+            <div style="display:flex;height:8px;border-radius:999px;overflow:hidden;background:rgba(255,255,255,.15);margin-bottom:14px">
+              <div id="calc-bar-custo" style="background:#fff;width:0%"></div>
+              <div id="calc-bar-despesas" style="background:#a855f7;width:0%"></div>
+              <div id="calc-bar-taxa" style="background:#f97316;width:0%"></div>
+              <div id="calc-bar-marketing" style="background:#3b82f6;width:0%"></div>
+              <div id="calc-bar-lucro" style="background:#22c55e;width:0%"></div>
+            </div>
+            <div style="display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.08)"><span><span style="color:#fff">●</span> Custo do produto</span><strong id="calc-val-custo">R$ 0,00</strong></div>
+            <div style="display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.08)"><span><span style="color:#a855f7">●</span> Despesas fixas</span><strong id="calc-val-despesas">R$ 0,00</strong></div>
+            <div style="display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.08)"><span><span style="color:#f97316">●</span> Taxa do meio de pagamento <span id="calc-rot-taxa">(0,00%)</span></span><strong id="calc-val-taxa">R$ 0,00</strong></div>
+            <div style="display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.08)"><span><span style="color:#3b82f6">●</span> Investimento em marketing <span id="calc-rot-marketing">(0,00%)</span></span><strong id="calc-val-marketing">R$ 0,00</strong></div>
+            <div style="display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.08)"><span><span style="color:#22c55e">●</span> Lucro <span id="calc-rot-markup">(0,00%)</span></span><strong id="calc-val-lucro">R$ 0,00</strong></div>
+            <p style="color:rgba(255,255,255,.65);font-size:12px;margin:14px 0 0">Sugestão pelo % Marckup Cadastro sobre o custo, sem tributos.</p>
           </div>
         </div>
-        <div id="ccg-conteudo" class="sub" style="padding:6px 2px">
-          Clique em uma linha da tabela Análise de alteração de preço e volte
-          nesta aba: aqui ficam os dados básicos do produto no nosso cadastro
-          e os dados retornados pela consulta ao CCG (SVRS/GS1) pelo GTIN.
-        </div>
+        <style>@media (max-width:760px){.calc-grade{grid-template-columns:1fr !important}}</style>
       </div>
     </div>
 
@@ -1128,7 +1176,7 @@ export async function render(raiz, ctx) {
   const painelCadastro = raiz.querySelector('#painel-cadastro');
   const painelCompraVenda = raiz.querySelector('#painel-compra-venda');
   const painelWeb = raiz.querySelector('#painel-web');
-  const painelCcg = raiz.querySelector('#painel-ccg');
+  const painelCalculadora = raiz.querySelector('#painel-calculadora');
   const regraConteudo = raiz.querySelector('#regra-conteudo');
 
   function mostrarRegra(chave) {
@@ -1167,13 +1215,12 @@ export async function render(raiz, ctx) {
     painelCadastro.classList.toggle('oculto', aba !== 'cadastro');
     painelCompraVenda.classList.toggle('oculto', aba !== 'compra-venda');
     painelWeb.classList.toggle('oculto', aba !== 'web');
-    painelCcg.classList.toggle('oculto', aba !== 'ccg');
+    painelCalculadora.classList.toggle('oculto', aba !== 'calculadora');
     if (aba === 'compra-venda') gerarDadosGeraisSePendente();
     if (aba === 'nfe') aplicarZoomNfe(raiz.querySelector('#nfe-frame'));
     if (aba === 'bonificacoes') desenharBonificacoes();
     if (aba === 'erros-entradas') desenharErrosEntradas();
     if (aba === 'web') carregarWebSePendente();
-    if (aba === 'ccg') carregarCcgSePendente();
     // A seta só faz sentido na aba Análise de Preço (onde ficam os filtros).
     btnAlternarFiltros.style.display = aba === 'analise' ? '' : 'none';
   }
@@ -1776,346 +1823,83 @@ export async function render(raiz, ctx) {
   const cadastroResumo = raiz.querySelector('#cadastro-resumo');
 
 
-  // ------------------------------------------- aba CCG
-  // CCG = Cadastro Centralizado de GTIN (SVRS/GS1), BT 2017.003 v2.10
-  // + NT 2022.001 (consulta GTIN). A consulta oficial do contribuinte é
-  // o Web Service SOAP https://dfe-servico.svrs.rs.gov.br/ws/
-  // ccgConsGTIN/ccgConsGTIN.asmx, com autenticação mútua TLS 1.2 e
-  // certificado digital ICP-Brasil (A1) do emitente de NF-e/NFC-e.
-  // O navegador NÃO consegue usar o .pfx da loja: não há API de mTLS
-  // com arquivo/senha em página web e o serviço não libera CORS.
-  // Por isso a consulta precisa de um backend (ex.: Supabase Edge
-  // Function) que guarde o certificado A1 + senha como segredo e faça
-  // a chamada SOAP; esta aba já está pronta para consumir esse
-  // backend: POST { gtin, cnpj } -> JSON com os campos do retorno
-  // (cStat, xMotivo, GTIN, tpGTIN, marca, xProd, tpProd, prefixGS1,
-  // prefixEmp, CNPJ/CPF, imgURL, xOrigem, xDestino, NCM, CEST[],
-  // sitGTIN, dSit, GPC{cSeg,cFam,cClas,cBrick}, gPack/gKit, pesoB,
-  // unidPesoB, pesoL, unidPesoL, indNaoAutoriza).
-  // URL do backend: localStorage 'ccg-endpoint' (configurável na aba).
-  // Sem backend, a aba mostra os dados básicos do cadastro, o XML da
-  // consulta pronto e o link da consulta pública da SVRS.
-  const ccgConteudo = raiz.querySelector('#ccg-conteudo');
-  const ccgResumo = raiz.querySelector('#ccg-resumo');
-  const ccgCampoGtin = raiz.querySelector('#ccg-gtin');
-  const ccgSelLoja = raiz.querySelector('#ccg-loja');
-  let ccgProduto = null; // {sku, produtoId, descricao, lojaId}
-  let ccgPendente = false;
-  let ccgPedido = 0;
-  let ccgLojasCert = null; // arm_lojas: nome/cnpj/tipo/validade do cert.
+  // ------------------------------------------- aba Calculadora
+  // Mesma calculadora da aba Precificação de Produtos por
+  // Estabelecimento: Lucro = custo x % Marckup Cadastro; taxa e
+  // marketing são percentuais sobre o preço de venda:
+  // Preço = (custo + despesas + lucro) / (1 - taxa - marketing),
+  // sem tributos. Ao clicar numa linha da Análise, o Preço de custo
+  // vem da coluna Custo Atual e o % Marckup Cadastro vem da coluna
+  // Margem Alvo (margem_lucro) da linha selecionada.
+  const calcResumo = raiz.querySelector('#calc-resumo');
+  const calcIds = ['calc-custo', 'calc-despesas', 'calc-taxa',
+                   'calc-markup', 'calc-marketing'];
+  const calcCampo = (id) => raiz.querySelector(`#${id}`);
+  const calcNumero = (id) =>
+    Number(String(calcCampo(id)?.value ?? '').replace(',', '.')) || 0;
 
-  function mostrarCcgProduto(tr) {
-    ccgProduto = {
-      sku: tr.dataset.sku || '',
-      produtoId: tr.dataset.produto || '',
-      descricao: tr.dataset.descricao || '',
-      lojaId: tr.dataset.loja || '',
+  function calcularPrecoCalculadora() {
+    const custo = calcNumero('calc-custo');
+    const despesas = calcNumero('calc-despesas');
+    const taxa = calcNumero('calc-taxa');
+    const markup = calcNumero('calc-markup');
+    const marketing = calcNumero('calc-marketing');
+    const somaPctVenda = taxa + marketing;
+    const lucro = custo * markup / 100;
+    const erro = calcCampo('calc-erro');
+    let preco = 0;
+    if (custo <= 0) {
+      erro.textContent = 'Informe o preço de custo para calcular.';
+    } else if (somaPctVenda >= 100) {
+      erro.textContent = 'Taxa + marketing somam 100% ou mais do preço de venda: reduza os percentuais.';
+    } else {
+      erro.textContent = '';
+      preco = (custo + despesas + lucro) / (1 - somaPctVenda / 100);
+    }
+    const brl = (v) => v.toLocaleString('pt-BR',
+      { style: 'currency', currency: 'BRL' });
+    const pct = (v) => `(${v.toFixed(2).replace('.', ',')}%)`;
+    const partes = {
+      custo, despesas,
+      taxa: preco * taxa / 100,
+      marketing: preco * marketing / 100,
+      lucro: preco > 0 ? lucro : 0,
     };
-    ccgPendente = true;
-    ccgResumo.textContent = `${ccgProduto.sku} — ${ccgProduto.descricao}`;
-    ccgCampoGtin.value = '';
-    if (!painelCcg.classList.contains('oculto')) carregarCcgSePendente();
+    calcCampo('calc-preco').textContent = brl(preco);
+    for (const [nome, valor] of Object.entries(partes)) {
+      calcCampo(`calc-val-${nome}`).textContent = brl(valor);
+      calcCampo(`calc-bar-${nome}`).style.width =
+        preco > 0 ? `${(valor / preco) * 100}%` : '0%';
+    }
+    calcCampo('calc-rot-taxa').textContent = pct(taxa);
+    calcCampo('calc-rot-marketing').textContent = pct(marketing);
+    calcCampo('calc-rot-markup').textContent = pct(markup);
   }
 
-  function carregarCcgSePendente() {
-    if (!ccgPendente) return;
-    ccgPendente = false;
-    carregarCcg();
+  for (const id of calcIds) {
+    calcCampo(id)?.addEventListener('input', calcularPrecoCalculadora);
   }
-
-  raiz.querySelector('#ccg-consultar').addEventListener('click', () => {
-    ccgPendente = false;
-    carregarCcg(true);
+  calcCampo('calc-calcular')?.addEventListener('click',
+    calcularPrecoCalculadora);
+  calcCampo('calc-limpar')?.addEventListener('click', () => {
+    for (const id of calcIds) calcCampo(id).value = '0';
+    calcularPrecoCalculadora();
   });
-  ccgCampoGtin.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Enter') raiz.querySelector('#ccg-consultar').click();
-  });
+  calcularPrecoCalculadora();
 
-  const ccgEsc = (v) => ui.esc(v == null || v === '' ? '—' : String(v));
-  const ccgDigitos = (v) => String(v || '').replace(/\D/g, '');
-  function ccgDigitoValido(gtin) {
-    const d = ccgDigitos(gtin);
-    if (![8, 12, 13, 14].includes(d.length) || /^0+$/.test(d)) return false;
-    let soma = 0;
-    for (let i = 0; i < d.length - 1; i++) {
-      const pos = d.length - 1 - i; // distância do dígito verificador
-      soma += Number(d[i]) * (pos % 2 === 1 ? 3 : 1);
+  function mostrarCalculadora(tr) {
+    const linha = linhaPorId(tr.dataset.id);
+    const custo = linha?.custo_atual ?? tr.dataset.custoAtual;
+    const markup = linha?.margem_lucro;
+    calcResumo.textContent =
+      `${tr.dataset.sku || ''} — ${tr.dataset.descricao || ''}`;
+    if (custo != null && custo !== '' && Number.isFinite(Number(custo))) {
+      calcCampo('calc-custo').value = Number(custo).toFixed(2);
     }
-    return (10 - (soma % 10)) % 10 === Number(d[d.length - 1]);
-  }
-  const ccgSituacao = (v) => ({ 0: '0 — Inválido (desativado)',
-    1: '1 — Válido', 9: '9 — Exclusão lógica' }[v] || ccgEsc(v));
-  const ccgCStat = {
-    9490: 'Consulta realizada com sucesso',
-    9491: 'GTIN com dígito verificador inválido',
-    9492: 'GTIN não possui prefixo 789 ou 790 (Brasil)',
-    9493: 'CNPJ/CPF do certificado não é emitente de NF-e ou NFC-e',
-    9494: 'GTIN inexistente no CCG',
-    9495: 'GTIN existe no CCG com situação inválida — dono da marca deve falar com a GS1',
-    9496: 'GTIN existe no CCG, mas o dono da marca não autorizou a publicação',
-    9497: 'GTIN existe no CCG com NCM não informado',
-    9498: 'GTIN existe no CCG com NCM inválido',
-  };
-
-  async function ccgCarregarLojasCert() {
-    if (ccgLojasCert) return ccgLojasCert;
-    const { data } = await sb.from('arm_lojas')
-      .select('id, nome, cnpj_cpf, tipo_certificado, certificado_validade, certificado_enviado_em')
-      .order('nome');
-    ccgLojasCert = data || [];
-    ccgSelLoja.innerHTML = ccgLojasCert.map((l) =>
-      `<option value="${ui.esc(l.id)}">${ui.esc(l.nome)} — certificado ${
-        l.certificado_enviado_em ? `${ui.esc(l.tipo_certificado || 'A1')} válido até ${
-          ui.esc(String(l.certificado_validade || '').slice(0, 10).split('-').reverse().join('/'))}`
-        : 'não cadastrado'}</option>`).join('');
-    const comCert = ccgLojasCert.find((l) => l.certificado_enviado_em);
-    if (ccgProduto?.lojaId
-        && ccgLojasCert.some((l) => l.id === ccgProduto.lojaId
-          && l.certificado_enviado_em)) {
-      ccgSelLoja.value = ccgProduto.lojaId;
-    } else if (comCert) {
-      ccgSelLoja.value = comCert.id;
+    if (markup != null && markup !== '' && Number.isFinite(Number(markup))) {
+      calcCampo('calc-markup').value = Number(markup).toFixed(2);
     }
-    return ccgLojasCert;
-  }
-
-  function ccgXmlConsulta(gtin, cnpj) {
-    const g = ccgDigitos(gtin).padStart(14, '0');
-    // consGTIN_v1.00: só <GTIN> (CNPJ vai no certificado).
-    return `<consGTIN xmlns="http://www.portalfiscal.inf.br/nfe" versao="1.00">`
-      + `<GTIN>${g}</GTIN></consGTIN>`;
-  }
-
-  async function carregarCcg(consultar = false) {
-    const pedido = ++ccgPedido;
-    const gtinDigitado = ccgDigitos(ccgCampoGtin.value);
-    ccgConteudo.classList.add('sub');
-    ccgConteudo.innerHTML = 'Carregando dados básicos do produto…';
-    try {
-      const lojasCert = await ccgCarregarLojasCert();
-      // Dados básicos do nosso cadastro (produto clicado).
-      let cadastro = null;
-      let eans = [];
-      let vinculos = [];
-      let nomesCat = {};
-      if (ccgProduto && (ccgProduto.produtoId || ccgProduto.sku)) {
-        let q = sb.from('produtos').select(
-          'id, sku, descricao, descricao_reduzida, ean, unidade, '
-          + 'unidade_medida, marca_fabricante, ncm_codigo, cest_codigo, '
-          + 'quantidade_por_embalagem, categoria_id, subcategoria_id, '
-          + 'familia_id, ativo, origem');
-        q = ccgProduto.produtoId
-          ? q.eq('id', ccgProduto.produtoId) : q.eq('sku', ccgProduto.sku);
-        const { data } = await q.maybeSingle();
-        cadastro = data || null;
-      }
-      if (cadastro?.id) {
-        const nomeDe = async (tabela, id) => {
-          if (!id) return '—';
-          const { data } = await sb.from(tabela).select('descricao')
-            .eq('id', id).maybeSingle();
-          return data?.descricao || '—';
-        };
-        const [sec, vinc, categoria, subcategoria, familia] = await Promise.all([
-          sb.from('produto_eans').select('ean, principal')
-            .eq('produto_id', cadastro.id)
-            .order('principal', { ascending: false }).order('ean'),
-          sb.from('produto_por_estabelecimento')
-            .select('loja_id, estoque, preco_online, custo_reposicao, custo_ultima_compra')
-            .eq('produto_id', cadastro.id),
-          nomeDe('arm_categorias', cadastro.categoria_id),
-          nomeDe('arm_subcategorias', cadastro.subcategoria_id),
-          nomeDe('arm_familias', cadastro.familia_id),
-        ]);
-        vinculos = vinc.data || [];
-        nomesCat = { categoria, subcategoria, familia };
-        const lista = [];
-        const principal = ccgDigitos(cadastro.ean);
-        if (principal) lista.push(principal);
-        for (const s of sec.data || []) {
-          const d = ccgDigitos(s.ean);
-          if (d && !lista.includes(d)) lista.push(d);
-        }
-        eans = lista;
-      }
-      const gtin = gtinDigitado || eans[0] || '';
-      if (gtin && !ccgCampoGtin.value) ccgCampoGtin.value = gtin;
-      const lojaSel = lojasCert.find((l) => l.id === ccgSelLoja.value)
-        || lojasCert[0] || null;
-
-      // Consulta ao CCG pelo backend configurado (se existir).
-      const endpoint = (localStorage.getItem('ccg-endpoint') || '').trim();
-      let retorno = null;
-      let erroConsulta = '';
-      if (consultar && gtin && !endpoint) {
-        // Via GitHub Actions (igual obtenção XML/relatório): dispara o
-        // workflow ccg-consulta.yml, que usa o certificado A1 guardado
-        // nos Secrets do repo e grava ccg-resultados/<gtin>.json.
-        // Exige token (config_publicacao) com Actions:write + Contents:read
-        // no repo Baixar-XML (mesma comunicação/certificado do XML); sem isso o dispatch falha.
-        try {
-          const { data: cfg } = await sb.from('config_publicacao')
-            .select('github_token').eq('id', 1).maybeSingle();
-          if (!cfg?.github_token) throw new Error('Token GitHub não configurado (config_publicacao)');
-          const gh = { Authorization: `Bearer ${cfg.github_token}`,
-            Accept: 'application/vnd.github+json' };
-          const repo = 'https://api.github.com/repos/jmarysystems/Baixar-XML';
-          const requestId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-          ccgConteudo.innerHTML = 'Consulta CCG enviada ao GitHub Actions… aguardando (pode levar 1–2 min).';
-          const disp = await fetch(`${repo}/actions/workflows/ccg-consulta.yml/dispatches`, {
-            method: 'POST', headers: gh,
-            body: JSON.stringify({ ref: 'main', inputs: { gtin,
-              cnpj: ccgDigitos(lojaSel?.cnpj_cpf), loja_id: lojaSel?.id || '', request_id: requestId } }) });
-          if (!disp.ok) throw new Error(`GitHub dispatch HTTP ${disp.status} — token sem permissão Actions no repo ou workflow/secrets ainda não publicados`);
-          for (let i = 0; i < 36 && pedido === ccgPedido; i++) {
-            await new Promise((r) => setTimeout(r, 5000));
-            const r = await fetch(`${repo}/contents/ccg-resultados/${gtin}.json?ref=main&t=${Date.now()}`, { headers: gh });
-            if (!r.ok) continue;
-            const dados = JSON.parse(decodeURIComponent(escape(atob((await r.json()).content.replace(/\n/g, '')))));
-            if (dados.request_id === requestId) { retorno = dados; break; }
-          }
-          if (!retorno) throw new Error('Tempo esgotado aguardando o GitHub Actions — confira a aba Actions do repo (workflow ccg-consulta.yml no repo Baixar-XML)');
-        } catch (e) { erroConsulta = e.message || String(e); }
-      } else if (consultar && gtin && endpoint) {
-        try {
-          const resp = await fetch(endpoint, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ gtin, cnpj: lojaSel?.cnpj_cpf || '' }),
-          });
-          const dados = await resp.json().catch(() => null);
-          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-          retorno = dados?.retorno || dados;
-        } catch (e) {
-          erroConsulta = e.message || String(e);
-        }
-      }
-      if (pedido !== ccgPedido) return;
-      desenharCcg({ cadastro, eans, gtin, vinculos, nomesCat, lojaSel,
-        lojasCert, endpoint, retorno, erroConsulta, consultar });
-    } catch (erro) {
-      if (pedido !== ccgPedido) return;
-      ccgConteudo.innerHTML =
-        `<span style="color:#b3261e">CCG: ${ui.esc(erro.message || erro)}</span>`;
-    }
-  }
-
-  function desenharCcg({ cadastro, eans, gtin, vinculos, nomesCat, lojaSel,
-    endpoint, retorno, erroConsulta, consultar }) {
-    const campo = (rotulo, valor) => `
-      <div><div class="sub">${ui.esc(rotulo)}</div><b>${ccgEsc(valor)}</b></div>`;
-    const grade = (itens) => `<div style="display:flex;flex-wrap:wrap;gap:18px 30px;align-items:flex-start">${itens.join('')}</div>`;
-    const divergencia = (rotulo, nosso, ccg) => {
-      if (!retorno || ccg == null || ccg === '') return '';
-      const igual = String(nosso ?? '').trim().toUpperCase()
-        === String(ccg).trim().toUpperCase();
-      return `<div style="margin-top:4px;color:${igual ? '#15803d' : '#b45309'}">
-        ${igual ? '✓' : '⚠'} ${ui.esc(rotulo)}: nosso cadastro “${ccgEsc(nosso)}”
-        × CCG “${ccgEsc(ccg)}”</div>`;
-    };
-
-    const basicos = cadastro ? `
-      <h3 style="margin:4px 0 10px">Dados básicos do produto (nosso cadastro)</h3>
-      ${grade([
-        campo('SKU', cadastro.sku),
-        campo('Descrição', cadastro.descricao),
-        campo('EAN principal', cadastro.ean),
-        campo('Outros EANs', eans.slice(1).join(', ') || '—'),
-        campo('Unidade', cadastro.unidade),
-        campo('Marca/Fabricante', cadastro.marca_fabricante),
-        campo('NCM', cadastro.ncm_codigo),
-        campo('CEST', cadastro.cest_codigo),
-        campo('Qtd. por embalagem', cadastro.quantidade_por_embalagem),
-        campo('Categoria', nomesCat.categoria),
-        campo('Subcategoria', nomesCat.subcategoria),
-        campo('Família', nomesCat.familia),
-        campo('Ativo', cadastro.ativo === false ? 'Não' : 'Sim'),
-      ])}
-      ${vinculos.length ? `<div style="margin-top:12px">${grade(vinculos.map((v) => {
-        const loja = lojas.find((l) => l.id === v.loja_id);
-        return campo(loja ? loja.nome : 'Loja',
-          `estoque ${v.estoque ?? '—'} · on-line ${v.preco_online == null ? '—' : moeda(v.preco_online)}`
-          + ` · custo reposição ${v.custo_reposicao == null ? '—' : moeda(v.custo_reposicao)}`
-          + ` · última compra ${v.custo_ultima_compra == null ? '—' : moeda(v.custo_ultima_compra)}`);
-      }))}</div>` : ''}`
-      : '<p>Produto não localizado no cadastro — informe o GTIN acima e consulte.</p>';
-
-    let consultaHtml = '';
-    if (!gtin) {
-      consultaHtml = '<p style="color:#b45309">Este produto não tem EAN/GTIN no cadastro. '
-        + 'Informe o GTIN acima para consultar o CCG.</p>';
-    } else if (!ccgDigitoValido(gtin)) {
-      consultaHtml = `<p style="color:#b3261e">GTIN ${ui.esc(gtin)} com dígito verificador `
-        + 'inválido (cStat 9491) — confira o código antes de consultar.</p>';
-    } else if (!/^(789|790)/.test(gtin.padStart(14, '0').slice(1, 4))
-        && !/^(789|790)/.test(gtin)) {
-      consultaHtml = `<p style="color:#b45309">GTIN ${ui.esc(gtin)} sem prefixo 789/790 `
-        + '(cStat 9492): o CCG só tem GTIN brasileiro.</p>';
-    }
-    if (retorno) {
-      const r = retorno;
-      const cests = [].concat(r.CEST || []).filter(Boolean).join(', ');
-      consultaHtml += `
-        <h3 style="margin:16px 0 10px">Dados retornados pelo CCG</h3>
-        ${grade([
-          campo('cStat', `${r.cStat ?? '—'} — ${r.xMotivo || ccgCStat[r.cStat] || ''}`),
-          campo('GTIN', r.GTIN), campo('Tipo GTIN', r.tpGTIN),
-          campo('Marca', r.marca), campo('Descrição (xProd)', r.xProd),
-          campo('Tipo de produto', r.tpProd),
-          campo('Prefixo GS1', r.prefixGS1), campo('Prefixo empresa', r.prefixEmp),
-          campo('Dono da marca (CNPJ/CPF)', r.CNPJ || r.CPF),
-          campo('País de origem', r.xOrigem), campo('Mercado de destino', r.xDestino),
-          campo('NCM', r.NCM), campo('CEST', cests),
-          campo('Situação do GTIN', ccgSituacao(r.sitGTIN)),
-          campo('Data da situação', r.dSit),
-          campo('GPC segmento/família/classe/brick',
-            r.GPC ? [r.GPC.cSeg, r.GPC.cFam, r.GPC.cClas, r.GPC.cBrick].join(' / ') : '—'),
-          campo('GTIN contido (pack)', r.gPack
-            ? `${r.gPack.subGTIN} × ${r.gPack.qItensSubGTIN}` : '—'),
-          campo('Peso bruto', r.pesoB ? `${r.pesoB} ${r.unidPesoB || ''}` : '—'),
-          campo('Peso líquido', r.pesoL ? `${r.pesoL} ${r.unidPesoL || ''}` : '—'),
-          campo('Não autoriza consulta pública', r.indNaoAutoriza),
-        ])}
-        ${r.imgURL ? `<div style="margin-top:10px"><img alt="Imagem do produto no CCG"
-          src="${ui.esc(String(r.imgURL).replace(/^http:/i, 'https:'))}"
-          style="max-width:220px;max-height:220px;border:1px solid #e5e7eb;border-radius:8px"></div>` : ''}
-        ${divergencia('Descrição', cadastro?.descricao, r.xProd)}
-        ${divergencia('Marca', cadastro?.marca_fabricante, r.marca)}
-        ${divergencia('NCM', cadastro?.ncm_codigo, r.NCM)}
-        ${divergencia('CEST', cadastro?.cest_codigo, cests)}`;
-    } else if (gtin && ccgDigitoValido(gtin)) {
-      consultaHtml += `
-        <h3 style="margin:16px 0 10px">Consulta ao CCG</h3>
-        ${erroConsulta ? `<p style="color:#b3261e">Falha na consulta: ${ui.esc(erroConsulta)}</p>` : ''}
-        ${endpoint ? (consultar ? '' : '<p>Clique em <b>Consultar no CCG</b> para buscar os dados deste GTIN.</p>')
-          : `<p>A consulta oficial (Web Service <b>ccgConsGTIN</b> da SVRS, NT 2022.001)
-             roda no <b>GitHub Actions</b> do repo <b>Baixar-XML</b> (workflow ccg-consulta.yml), reutilizando a mesma comunicação do XML: certificado A1 da loja no bucket privado e senha no cofre — clique em
-             <b>Consultar no CCG</b> e aguarde 1–2 min. ${lojaSel?.certificado_enviado_em
-               ? `Certificado localizado: <b>${ui.esc(lojaSel.nome)}</b>, ${ui.esc(lojaSel.tipo_certificado || 'A1')},
-                  válido até ${ui.esc(String(lojaSel.certificado_validade || '').slice(0, 10).split('-').reverse().join('/'))}
-                  — clique em Consultar no CCG.`
-               : 'Nenhuma loja tem certificado cadastrado na base.'}
-             Enquanto isso, use a <b>Consulta pública SVRS</b> (botão acima) informando
-             o GTIN <b>${ui.esc(gtin)}</b>.</p>
-             <label class="campo" style="max-width:640px"><span>URL do backend de consulta CCG (quando existir)</span>
-               <input type="url" id="ccg-endpoint" placeholder="https://…/functions/v1/ccg-consulta"
-                 value="${ui.esc(endpoint)}"></label>
-             <button type="button" class="botao-pequeno" id="ccg-salvar-endpoint"
-               style="margin-top:8px">Salvar URL do backend</button>`}
-        <p class="sub" style="margin-top:12px">XML da consulta (consGTIN) para este GTIN:</p>
-        <pre style="background:#f1f5f9;border:1px solid #e5e7eb;border-radius:6px;
-          padding:10px;overflow-x:auto;font-size:12px">${ui.esc(ccgXmlConsulta(gtin, lojaSel?.cnpj_cpf))}</pre>`;
-    }
-
-    ccgConteudo.classList.remove('sub');
-    ccgConteudo.innerHTML = basicos + consultaHtml;
-    ccgConteudo.querySelector('#ccg-salvar-endpoint')
-      ?.addEventListener('click', () => {
-        const url = ccgConteudo.querySelector('#ccg-endpoint').value.trim();
-        if (url) localStorage.setItem('ccg-endpoint', url);
-        else localStorage.removeItem('ccg-endpoint');
-        carregarCcg(true);
-      });
+    calcularPrecoCalculadora();
   }
 
   async function mostrarCadastro(tr) {
@@ -5355,11 +5139,11 @@ export async function render(raiz, ctx) {
     marcarDadosGerais(tr);
     marcarNfe(tr);
     mostrarWebProduto(tr);
-    mostrarCcgProduto(tr);
+    mostrarCalculadora(tr);
   }
 
   // Setas ↑/↓ (e PageUp/PageDown) trocam a linha selecionada sem mouse,
-  // alimentando Nfe/Cadastro/Web/CCG igual ao clique. Não interfere ao
+  // alimentando Nfe/Cadastro/Web/Calculadora igual ao clique. Não interfere ao
   // digitar em campo/botão; no fim das 100 exibidas, carrega mais.
   function navegarLinhas(ev, container) {
     if (!['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp'].includes(ev.key)) return;
