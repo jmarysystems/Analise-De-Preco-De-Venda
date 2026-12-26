@@ -721,10 +721,12 @@ export async function render(raiz, ctx) {
       #tabela .tabela-relatorio tbody tr.linha-marcada td.col-fixa,
       #tabela-bonificacoes .tabela-relatorio tbody tr.linha-marcada td.col-fixa,#tabela-erros-entradas .tabela-relatorio tbody tr.linha-marcada td.col-fixa{background:#b9e6f7}
       #tabela .col-fixa-1,#tabela-bonificacoes .col-fixa-1,#tabela-erros-entradas .col-fixa-1{left:0;width:46px;min-width:46px;max-width:46px;text-align:center}
-      #tabela .col-fixa-2,#tabela-bonificacoes .col-fixa-2,#tabela-erros-entradas .col-fixa-2{left:46px;width:72px;min-width:72px;max-width:72px}
-      #tabela .col-fixa-3,#tabela-bonificacoes .col-fixa-3,#tabela-erros-entradas .col-fixa-3{left:118px;width:220px;min-width:180px;max-width:240px;
+      #tabela .col-fixa-2,#tabela-bonificacoes .col-fixa-2,#tabela-erros-entradas .col-fixa-2{left:46px;width:96px;min-width:96px;max-width:96px}
+      #tabela .col-fixa-3,#tabela-bonificacoes .col-fixa-3,#tabela-erros-entradas .col-fixa-3{left:142px;width:220px;min-width:180px;max-width:240px;
         box-shadow:4px 0 5px -4px rgba(15,23,42,.45)}
       #tabela tbody tr:focus,#tabela-bonificacoes tbody tr:focus,#tabela-erros-entradas tbody tr:focus{outline:2px solid #2563eb;outline-offset:-2px}
+      #tabela .sub-linha,#tabela-bonificacoes .sub-linha,#tabela-erros-entradas .sub-linha{display:block;color:#64748b;font-size:11px;line-height:1.35;margin-top:2px;overflow-wrap:anywhere}
+      #tabela .col-fornecedor,#tabela-bonificacoes .col-fornecedor,#tabela-erros-entradas .col-fornecedor{min-width:170px;max-width:220px}
     </style>
     <div class="abas-filtro" role="tablist" style="margin-bottom:16px">
       <button type="button" class="aba-filtro ativa" data-aba-principal="analise"
@@ -3696,7 +3698,7 @@ export async function render(raiz, ctx) {
         <thead>
           <tr>
             <th class="col-marcar col-fixa col-fixa-1">Loja<br>Regra</th>
-            <th class="col-fixa col-fixa-2">SKU</th>
+            <th class="col-fixa col-fixa-2">SKU / EAN</th>
             <th class="col-fixa col-fixa-3">Descrição do Produto</th>
             <th>NFE<br>Entrada</th>
             <th>XML<br>Entrada</th>
@@ -3715,10 +3717,7 @@ export async function render(raiz, ctx) {
                         <th class="num">Preço<br>on-line</th>
             <th class="num">P. on-line<br>- cust. ant.</th>
             <th class="num">Diagnóstico</th>
-            <th class="estreita col-nf">Nº NF</th>
-            <th>Série</th>
-            <th class="estreita col-cod">Cód.<br>Fornec.</th>
-            <th>Descrição fornecedor</th>
+            <th class="col-fornecedor">Fornecedor</th>
           </tr>
         </thead>
         <tbody>
@@ -3731,6 +3730,19 @@ export async function render(raiz, ctx) {
             const preco = Number(l.preco_offline) || Number(l.preco_online) || 0;
             const prejuizo = praticada < 0 ? atual - preco : 0;
             const np = calcularNovoPreco(l, anterior, atual, contextoRegra(l));
+            const prodRef = referencias?.porSku.get(String(l.sku || '')) || {};
+            const eanBruto = String(prodRef.ean || l.ean
+              || confrontoDe(l)?.item?.cEAN || confrontoDe(l)?.item?.cEANTrib || '')
+              .replace(/\D/g, '');
+            const eanLinha = eanBruto && !/^0+$/.test(eanBruto)
+              && eanBruto !== String(l.sku || '') ? eanBruto : '';
+            const catFam = [prodRef.categoria || l.categoria,
+              prodRef.familia || l.familia].filter(Boolean).join(' · ');
+            const fornecedorLinha = [String(l.cod_fornecedor || '').trim(),
+              String(l.fornecedor || '').trim()].filter((v) => v && v !== '—')
+              .join(' - ') || '—';
+            const nfLinha = l.numero_nf
+              ? `NF ${l.numero_nf}/${l.serie_nf || '—'}` : '';
 
             return `<tr tabindex="-1" class="${l.marcado ? 'linha-marcada' : ''}${l.id === linhaClicadaId ? ' linha-selecionada' : ''}"${l.id === linhaClicadaId ? ' style="outline:2px solid #2563eb;outline-offset:-2px"' : ''}
               data-id="${ui.esc(l.id || '')}"
@@ -3750,8 +3762,10 @@ export async function render(raiz, ctx) {
               : `<span class="marcar" title="Regra ${
                      np.regra === null ? '—' : String(np.regra).padStart(2, '0')}">${
                      np.regra === null ? '—' : String(np.regra).padStart(2, '0')}</span>`}</div></td>
-            <td class="mono col-fixa col-fixa-2">${ui.esc(l.sku || '')}</td>
-            <td class="col-fixa col-fixa-3">${ui.esc(l.descricao || '')}</td>
+            <td class="mono col-fixa col-fixa-2"><b>${ui.esc(l.sku || '')}</b>${eanLinha
+              ? `<span class="sub-linha">${ui.esc(eanLinha)}</span>` : ''}</td>
+            <td class="col-fixa col-fixa-3">${ui.esc(l.descricao || '')}${catFam
+              ? `<span class="sub-linha">${ui.esc(catFam)}</span>` : ''}</td>
             <td>${ui.esc(l.embal_entrada || '—')} @ ${l.qtd_nf_entrada === null || l.qtd_nf_entrada === undefined
               ? '—' : Number(l.qtd_nf_entrada).toLocaleString('pt-BR', { maximumFractionDigits: 3 })}</td>
             <td>${(() => { const item = confrontoDe(l)?.item;
@@ -3799,16 +3813,14 @@ export async function render(raiz, ctx) {
                 : praticada < alvo
                   ? '<span class="diag alerta">Abaixo da margem alvo</span>'
                   : '<span class="diag ok">Margem adequada</span>'}</td>
-            <td class="mono estreita col-nf">${ui.esc(l.numero_nf || '—')}</td>
-            <td class="mono">${ui.esc(l.serie_nf || '—')}</td>
-            <td class="mono estreita col-cod">${ui.esc(l.cod_fornecedor || '—')}</td>
-            <td>${ui.esc(l.fornecedor || '—')}</td>
+            <td class="col-fornecedor">${ui.esc(fornecedorLinha)}${nfLinha
+              ? `<span class="sub-linha">${ui.esc(nfLinha)}</span>` : ''}</td>
           </tr>`;
           }).join('')}
         </tbody>
         <tfoot><tr>
           <th colspan="11" class="num">Variação total de custo</th>
-          <th colspan="13" class="num">${moeda(variacaoCusto)}</th>
+          <th colspan="10" class="num">${moeda(variacaoCusto)}</th>
         </tr></tfoot>
       </table></div>
       ${visiveis.length < lista.length ? `<div style="display:flex;justify-content:center;margin-top:12px">
@@ -3926,12 +3938,12 @@ export async function render(raiz, ctx) {
         const consultas = [];
         if (produtoIds.size) {
           consultas.push(sb.from('produtos')
-            .select('id, sku, descricao, markup, margem_objetiva, margem_realizada')
+            .select('id, sku, descricao, ean, categoria_id, familia_id, markup, margem_objetiva, margem_realizada')
             .in('id', [...produtoIds]).limit(1000));
         }
         if (skusCProd.length) {
           consultas.push(sb.from('produtos')
-            .select('id, sku, descricao, markup, margem_objetiva, margem_realizada')
+            .select('id, sku, descricao, ean, categoria_id, familia_id, markup, margem_objetiva, margem_realizada')
             .in('sku', skusCProd).limit(1000));
         }
         for (const { data: prods, error: erroProd } of await Promise.all(consultas)) {
@@ -3940,6 +3952,19 @@ export async function render(raiz, ctx) {
             produtosPorId.set(pr.id, pr);
             produtoPorSku.set(String(pr.sku), pr);
           }
+        }
+      }
+      const nomesCatFam = { categoria: new Map(), familia: new Map() };
+      for (const [tabela, campo, mapa] of [
+        ['arm_categorias', 'categoria_id', nomesCatFam.categoria],
+        ['arm_familias', 'familia_id', nomesCatFam.familia],
+      ]) {
+        const ids = [...new Set([...produtosPorId.values()]
+          .map((pr) => pr[campo]).filter(Boolean))];
+        if (ids.length) {
+          const { data: nomes } = await sb.from(tabela)
+            .select('id, descricao').in('id', ids).limit(1000);
+          for (const n of nomes || []) mapa.set(n.id, n.descricao || '');
         }
       }
       const ppePorProdutoLoja = new Map();
@@ -3981,6 +4006,9 @@ export async function render(raiz, ctx) {
           loja: lojas.find((x) => x.id === nota.loja_id)?.nome || '',
           produto_id: produtoId,
           sku: produto ? String(produto.sku) : '—',
+          ean: produto?.ean || item.cEAN || item.cEANTrib || '',
+          categoria: nomesCatFam.categoria.get(produto?.categoria_id) || '',
+          familia: nomesCatFam.familia.get(produto?.familia_id) || '',
           descricao: produto?.descricao || item.xProd,
           embal_entrada: (item.uCom || '').replace(/\d+(?:[.,]\d+)?$/, '') || item.uCom || '—',
           qtd_nf_entrada: qtd,
