@@ -93,10 +93,14 @@ const difOnAnt = (linha) => {
   return on > 0 && ant > 0 ? on - ant : null;
 };
 
-/** Arredonda ao valor terminado em ,49/,59/,99 (regra 16/12/2026).
- * ,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99.
- * Exceção (16/12/2026): produto que NÃO é Curva A com centavos
- * ,55 a ,98 → ,99 (ou seja, ,55–,59 vira ,99 em vez de ,59).
+/** Arredondamento do VALOR_TEMPORARIO em duas faixas (26/12/2026):
+ * temporário < 10,00: termina em ,49/,59/,99
+ *   (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).
+ *   Exceção: produto que NÃO é Curva A da Holding Geral com centavos
+ *   ,55 a ,98 → ,99 (ou seja, ,55–,59 vira ,99 em vez de ,59).
+ * temporário >= 10,00: somente termina em ,99, no valor ,99 mais próximo
+ *   (centavos ,00 a ,49 → ,99 do inteiro anterior; ,50 a ,99 → ,99 do
+ *   inteiro atual; ex.: 10,39 → 9,99 e 10,60 → 10,99).
  * Curva A (arredondamento): tabela curva_a_holding_geral (80% do valor
  * de venda da holding, últimos 3 meses fechados) — ver buscarCurvasA(). */
 function arredondar99(valor, curvaA = false) {
@@ -104,6 +108,7 @@ function arredondar99(valor, curvaA = false) {
   if (v <= 0) return 0;
   const base = Math.floor(v);
   const centavos = Math.round((v - base) * 100);
+  if (v >= 10) return centavos <= 49 ? base - 0.01 : base + 0.99;
   if (!curvaA && centavos >= 55 && centavos <= 98) return base + 0.99;
   if (centavos <= 49) return base + 0.49;
   if (centavos <= 59) return base + 0.59;
@@ -126,7 +131,7 @@ function arredondar99Cima(valor) {
  * (mantido na assinatura por compatibilidade com as chamadas existentes).
  * Retorna:
  *   sugestao: SUGESTÃO DIFERENÇA (valor bruto, sem arredondar)
- *   novo: NOVO PREÇO (arredondado ,99 normal; 0 quando igual ao on-line)
+ *   novo: NOVO PREÇO (arredondado em duas faixas; 0 quando igual ao on-line)
  *   cor/texto: cores das duas colunas (verde quando novo é 0, bege no resto)
  *   diagnostico: 'CUSTO > TABELADO' quando a regra 01 detecta custo atual
  *     acima do custo tabelado (ou null, e vale o diagnóstico normal).
@@ -298,10 +303,13 @@ const REGRAS = [
         nas 4 lojas nos últimos 3 meses fechados.</p>
       <p><b>SUGESTÃO DIFERENÇA</b> = ((40/100) × Custo Atual) + Custo Atual.</p>
       <p><b>VALOR_TEMPORARIO</b> = ((40/100) × Custo Atual) + Custo Atual,
-        com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).
-        Produto que <b>não é Curva A da Holding Geral</b> (tabela
+        com arredondamento em duas faixas: <b>VALOR_TEMPORARIO &lt; 10,00</b>
+        termina em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99),
+        e produto que <b>não é Curva A da Holding Geral</b> (tabela
         <b>curva_a_holding_geral</b> = 80% do valor de venda da holding nos
-        últimos 3 meses fechados): centavos de ,55 a ,98 → ,99.</p>
+        últimos 3 meses fechados) com centavos de ,55 a ,98 → ,99;
+        <b>VALOR_TEMPORARIO &gt;= 10,00</b> termina somente em ,99, no valor ,99
+        mais próximo (ex.: 10,39 → 9,99; 10,60 → 10,99).</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -313,10 +321,13 @@ const REGRAS = [
     corpo: `
       <p><b>SUGESTÃO DIFERENÇA</b> = ((50/100) × Custo Atual) + Custo Atual.</p>
       <p><b>VALOR_TEMPORARIO</b> = ((50/100) × Custo Atual) + Custo Atual,
-        com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).
-        Produto que <b>não é Curva A da Holding Geral</b> (tabela
+        com arredondamento em duas faixas: <b>VALOR_TEMPORARIO &lt; 10,00</b>
+        termina em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99),
+        e produto que <b>não é Curva A da Holding Geral</b> (tabela
         <b>curva_a_holding_geral</b> = 80% do valor de venda da holding nos
-        últimos 3 meses fechados): centavos de ,55 a ,98 → ,99.</p>
+        últimos 3 meses fechados) com centavos de ,55 a ,98 → ,99;
+        <b>VALOR_TEMPORARIO &gt;= 10,00</b> termina somente em ,99, no valor ,99
+        mais próximo (ex.: 10,39 → 9,99; 10,60 → 10,99).</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -328,10 +339,13 @@ const REGRAS = [
     corpo: `
       <p><b>SUGESTÃO DIFERENÇA</b> = ((40/100) × Custo Atual) + Custo Atual.</p>
       <p><b>VALOR_TEMPORARIO</b> = ((40/100) × Custo Atual) + Custo Atual,
-        com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).
-        Produto que <b>não é Curva A da Holding Geral</b> (tabela
+        com arredondamento em duas faixas: <b>VALOR_TEMPORARIO &lt; 10,00</b>
+        termina em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99),
+        e produto que <b>não é Curva A da Holding Geral</b> (tabela
         <b>curva_a_holding_geral</b> = 80% do valor de venda da holding nos
-        últimos 3 meses fechados): centavos de ,55 a ,98 → ,99.</p>
+        últimos 3 meses fechados) com centavos de ,55 a ,98 → ,99;
+        <b>VALOR_TEMPORARIO &gt;= 10,00</b> termina somente em ,99, no valor ,99
+        mais próximo (ex.: 10,39 → 9,99; 10,60 → 10,99).</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -343,10 +357,13 @@ const REGRAS = [
     corpo: `
       <p><b>SUGESTÃO DIFERENÇA</b> = ((20/100) × Custo Atual) + Custo Atual.</p>
       <p><b>VALOR_TEMPORARIO</b> = ((20/100) × Custo Atual) + Custo Atual,
-        com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).
-        Produto que <b>não é Curva A da Holding Geral</b> (tabela
+        com arredondamento em duas faixas: <b>VALOR_TEMPORARIO &lt; 10,00</b>
+        termina em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99),
+        e produto que <b>não é Curva A da Holding Geral</b> (tabela
         <b>curva_a_holding_geral</b> = 80% do valor de venda da holding nos
-        últimos 3 meses fechados): centavos de ,55 a ,98 → ,99.</p>
+        últimos 3 meses fechados) com centavos de ,55 a ,98 → ,99;
+        <b>VALOR_TEMPORARIO &gt;= 10,00</b> termina somente em ,99, no valor ,99
+        mais próximo (ex.: 10,39 → 9,99; 10,60 → 10,99).</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -363,10 +380,13 @@ const REGRAS = [
         <li>Senão → ((45/100) × Custo Atual) + Custo Atual.</li>
       </ul>
       <p><b>VALOR_TEMPORARIO</b> = mesmo cálculo da SUGESTÃO DIFERENÇA,
-        com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).
-        Produto que <b>não é Curva A da Holding Geral</b> (tabela
+        com arredondamento em duas faixas: <b>VALOR_TEMPORARIO &lt; 10,00</b>
+        termina em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99),
+        e produto que <b>não é Curva A da Holding Geral</b> (tabela
         <b>curva_a_holding_geral</b> = 80% do valor de venda da holding nos
-        últimos 3 meses fechados): centavos de ,55 a ,98 → ,99.</p>
+        últimos 3 meses fechados) com centavos de ,55 a ,98 → ,99;
+        <b>VALOR_TEMPORARIO &gt;= 10,00</b> termina somente em ,99, no valor ,99
+        mais próximo (ex.: 10,39 → 9,99; 10,60 → 10,99).</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -383,10 +403,13 @@ const REGRAS = [
         <li>Senão → ((45/100) × Custo Atual) + Custo Atual.</li>
       </ul>
       <p><b>VALOR_TEMPORARIO</b> = mesmo cálculo da SUGESTÃO DIFERENÇA,
-        com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).
-        Produto que <b>não é Curva A da Holding Geral</b> (tabela
+        com arredondamento em duas faixas: <b>VALOR_TEMPORARIO &lt; 10,00</b>
+        termina em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99),
+        e produto que <b>não é Curva A da Holding Geral</b> (tabela
         <b>curva_a_holding_geral</b> = 80% do valor de venda da holding nos
-        últimos 3 meses fechados): centavos de ,55 a ,98 → ,99.</p>
+        últimos 3 meses fechados) com centavos de ,55 a ,98 → ,99;
+        <b>VALOR_TEMPORARIO &gt;= 10,00</b> termina somente em ,99, no valor ,99
+        mais próximo (ex.: 10,39 → 9,99; 10,60 → 10,99).</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -403,10 +426,13 @@ const REGRAS = [
         <li>Senão → ((45/100) × Custo Atual) + Custo Atual.</li>
       </ul>
       <p><b>VALOR_TEMPORARIO</b> = mesmo cálculo da SUGESTÃO DIFERENÇA,
-        com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).
-        Produto que <b>não é Curva A da Holding Geral</b> (tabela
+        com arredondamento em duas faixas: <b>VALOR_TEMPORARIO &lt; 10,00</b>
+        termina em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99),
+        e produto que <b>não é Curva A da Holding Geral</b> (tabela
         <b>curva_a_holding_geral</b> = 80% do valor de venda da holding nos
-        últimos 3 meses fechados): centavos de ,55 a ,98 → ,99.</p>
+        últimos 3 meses fechados) com centavos de ,55 a ,98 → ,99;
+        <b>VALOR_TEMPORARIO &gt;= 10,00</b> termina somente em ,99, no valor ,99
+        mais próximo (ex.: 10,39 → 9,99; 10,60 → 10,99).</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -423,10 +449,13 @@ const REGRAS = [
         <li>Senão → ((45/100) × Custo Atual) + Custo Atual.</li>
       </ul>
       <p><b>VALOR_TEMPORARIO</b> = mesmo cálculo da SUGESTÃO DIFERENÇA,
-        com arredondamento terminado em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99).
-        Produto que <b>não é Curva A da Holding Geral</b> (tabela
+        com arredondamento em duas faixas: <b>VALOR_TEMPORARIO &lt; 10,00</b>
+        termina em ,49/,59/,99 (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99),
+        e produto que <b>não é Curva A da Holding Geral</b> (tabela
         <b>curva_a_holding_geral</b> = 80% do valor de venda da holding nos
-        últimos 3 meses fechados): centavos de ,55 a ,98 → ,99.</p>
+        últimos 3 meses fechados) com centavos de ,55 a ,98 → ,99;
+        <b>VALOR_TEMPORARIO &gt;= 10,00</b> termina somente em ,99, no valor ,99
+        mais próximo (ex.: 10,39 → 9,99; 10,60 → 10,99).</p>
       <ul>
         <li>Se o PREÇO ON-LINE = VALOR_TEMPORARIO → <b>NOVO PREÇO = 0,00</b> (fundo verde claro, texto preto).</li>
         <li>Senão → <b>NOVO PREÇO = VALOR_TEMPORARIO</b> (fundo bege, texto preto).</li>
@@ -441,9 +470,12 @@ const REGRAS_OBSERVACOES = `
       número da regra aplicada na linha.</li>
     <li><b>MARGEM PRATICADA e MARGEM ALVO estão em percentual</b> (ex.: 10,92 = 10,92%).
       Por isso, nas fórmulas, a margem é dividida por 100: (MARGEM / 100).</li>
-    <li><b>Arredondamento terminado em 9</b> no VALOR_TEMPORARIO das regras 02 a 09:
-      arredonda para cima ao valor terminado em ,19, ,29, ,39, ,49, ,59, ,69, ,79, ,89 ou ,99
-      (ex.: 3,33 vira 3,39; 3,60 vira 3,69; ,09 vira ,19).
+    <li><b>Arredondamento em duas faixas</b> no VALOR_TEMPORARIO das regras 02 a 09:
+      se o temporário for <b>menor que 10,00</b>, termina em ,49/,59/,99
+      (,00 a ,48 → ,49; ,50 a ,58 → ,59; ,60 a ,98 → ,99), com a exceção do
+      produto que não é Curva A da Holding Geral: centavos de ,55 a ,98 → ,99.
+      Se o temporário for <b>10,00 ou mais</b>, termina somente em ,99, no valor
+      ,99 mais próximo (ex.: 10,39 → 9,99; 10,60 → 10,99).
       Na regra 01 o preço tabelado é usado como está, sem arredondar.</li>
     <li><b>NOVO PREÇO = 0,00</b> significa "manter o preço on-line atual" (sem alteração),
       fundo verde claro. Nos demais casos, fundo bege. A SUGESTÃO DIFERENÇA usa as
@@ -5944,7 +5976,8 @@ export async function render(raiz, ctx) {
       const passoPreco = (preco, direcao) => {
         const valores = [];
         for (let b = Math.max(0, Math.floor(preco) - 2); b <= Math.floor(preco) + 2; b++) {
-          for (const c of [0.49, 0.59, 0.99]) valores.push(Math.round((b + c) * 100) / 100);
+          const finais = b < 10 ? [0.49, 0.59, 0.99] : [0.99];
+          for (const c of finais) valores.push(Math.round((b + c) * 100) / 100);
         }
         const ordenados = [...new Set(valores)].sort((a, b) => a - b);
         if (direcao > 0) return ordenados.find((v) => v > preco + 0.001) ?? preco;
