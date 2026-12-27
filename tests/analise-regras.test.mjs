@@ -28,12 +28,18 @@ const linha = (extra = {}) => ({
   margem_lucro: 0, ...extra,
 });
 
-// Arredondamento ,49/,59/,99 + exceção não-Curva A ,55–,98 → ,99
-assert.equal(arredondar99(10.20), 10.49);
-assert.equal(arredondar99(10.52), 10.59);
-assert.equal(arredondar99(10.70), 10.99);
-assert.equal(arredondar99(10.57, false), 10.99);
-assert.equal(arredondar99(10.57, true), 10.59);
+// Arredondamento em duas faixas: <10 ,49/,59/,99 (exceção não-Curva A
+// ,55–,98 → ,99); >=10 somente ,99 mais próximo.
+assert.equal(arredondar99(9.20), 9.49);
+assert.equal(arredondar99(9.52), 9.59);
+assert.equal(arredondar99(9.70), 9.99);
+assert.equal(arredondar99(9.57, false), 9.99);
+assert.equal(arredondar99(9.57, true), 9.59);
+assert.equal(arredondar99(10.00), 9.99);
+assert.equal(arredondar99(10.39), 9.99);
+assert.equal(arredondar99(10.49), 9.99);
+assert.equal(arredondar99(10.50), 10.99);
+assert.equal(arredondar99(10.60), 10.99);
 
 // Regra 01 NORSA tabelado, com diagnóstico de custo acima do tabelado
 let r = calcularNovoPreco(linha({ cod_fornecedor: '14' }), 0, 12,
@@ -57,7 +63,7 @@ assert.deepEqual([r.regra, r.sugestao], [7, 12.5]);
 r = calcularNovoPreco(linha({ cod_fornecedor: '385' }), 0, 10, {});
 assert.deepEqual([r.regra, r.sugestao], [8, 14.5]);
 // Regra 09 margem alvo → praticada → 45%; igual ao on-line vira 0,00
-r = calcularNovoPreco(linha({ margem_lucro: 50, preco_online: 15.49 }), 0, 10, {});
+r = calcularNovoPreco(linha({ margem_lucro: 50, preco_online: 14.99 }), 0, 10, {});
 assert.deepEqual([r.regra, r.novo], [9, 0]);
 // Sem custo atual: sem regra
 r = calcularNovoPreco(linha(), 0, 0, {});
