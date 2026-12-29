@@ -848,6 +848,9 @@ export async function render(raiz, ctx) {
             <option value="gerencial_dif">Custo Gerencial != Custo Atual</option>
             <option value="sku">SKU</option>
           </select></label>
+        <div class="campo"><span>&nbsp;</span>
+          <button type="button" class="botao-pequeno" id="retirar-preco-novo-zero"
+            title="Retira da tabela (só da tela, sem apagar do banco) os produtos com NOVO PREÇO = R$ 0,00">Retirar Produtos Preço Novo = 0</button></div>
       </div>
 
       <div class="grade grade-3 painel-filtro oculto" id="aba-complementos"
@@ -1209,6 +1212,7 @@ export async function render(raiz, ctx) {
   const catCampoFamilia = raiz.querySelector('#cat-filtro-familia');
   const listaFamilias = raiz.querySelector('#lista-familias');
   const selOrdenar = raiz.querySelector('#ordenar');
+  const btnRetirarPrecoNovoZero = raiz.querySelector('#retirar-preco-novo-zero');
 
   // ---------------------------------------------------------- abas principais
   const painelAnalise = raiz.querySelector('#painel-analise');
@@ -6354,6 +6358,31 @@ export async function render(raiz, ctx) {
   });
   selPeriodo.addEventListener('change', () => { periodo = selPeriodo.value; desenhar(); });
   selOrdenar.addEventListener('change', () => { ordenar = selOrdenar.value; desenhar(); });
+
+  // Botão "Retirar Produtos Preço Novo = 0" (Dados Básicos, depois de
+  // Ordenar por): oculta da tabela as linhas filtradas cujo NOVO PREÇO
+  // calculado é R$ 0,00 (igual ao on-line). Só da tela/memória, pelo
+  // mesmo linhasOcultas do botão x — nada é apagado do banco e
+  // recarregar a página traz as linhas de volta. Como filtradas()
+  // exclui as ocultas, contagem, resumo, impressão, Excel, CP
+  // filtradas e Nova Sugestão também ficam sem elas.
+  btnRetirarPrecoNovoZero?.addEventListener('click', () => {
+    const alvos = filtradas().filter((l) => calcularNovoPreco(
+      l, Number(l.custo_anterior) || 0, Number(l.custo_atual) || 0,
+      contextoRegra(l)).novo === 0);
+    if (!alvos.length) {
+      ui.toast('Nenhum produto com NOVO PREÇO = R$ 0,00 na tabela.');
+      return;
+    }
+    for (const l of alvos) linhasOcultas.add(l.id);
+    if (linhaClicadaId && alvos.some((l) => l.id === linhaClicadaId)) {
+      linhaClicadaId = null;
+    }
+    desenhar(true);
+    desenharErrosEntradas();
+    ui.toast(`${alvos.length} produto(s) com NOVO PREÇO = R$ 0,00 `
+      + 'retirado(s) da tabela. Nada foi apagado do banco.');
+  });
 
   await carregar();
 }
